@@ -10,6 +10,7 @@ import {
 import { UploadCard } from "@/components/step-flow/upload-card/upload-card";
 import { PageSplit } from "@/components/step-flow/page-split/page-split";
 import { resolveLanguageForStep } from "@/lib/language-preference";
+import ProgressBar from "@/components/progress/ProgressBar";
 import styles from "../upload.module.css";
 
 const STEP_1_COPY = {
@@ -255,11 +256,13 @@ function UploadStepInner() {
     STEP_1_COPY.en;
 
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadFraction, setUploadFraction] = useState(0);
   const [uploadError, setUploadError] = useState("");
   const isRtl = selectedLanguage.code === "ar";
 
   const handleContinue = async (file: File) => {
     setUploadError("");
+    setUploadFraction(0);
     setIsUploading(true);
 
     try {
@@ -267,12 +270,13 @@ function UploadStepInner() {
       payload.append("file", file);
       payload.append("language", selectedLanguage.code);
 
-      const response = await fetch("/api/upload", {
-        method: "POST",
-        body: payload,
-      });
+      const response = await postWithUploadProgress(
+        "/api/upload",
+        payload,
+        setUploadFraction,
+      );
 
-      const rawBody = await response.text();
+      const rawBody = response.text;
 
       let data: {
         documentId?: string;
@@ -348,11 +352,49 @@ function UploadStepInner() {
               errorMessage={uploadError || undefined}
               onFileChange={() => setUploadError("")}
             />
+            {isUploading ? (
+              <ProgressBar
+                label={copy.uploadCard.uploading}
+                estimateKey="upload"
+                defaultMs={8000}
+                // Bytes sent is only part of it: the server still saves the
+                // file after that, so real progress fills at most 70%.
+                value={uploadFraction * 0.7}
+                language={selectedLanguage.code}
+              />
+            ) : null}
           </div>
         }
       />
     </div>
   );
+}
+
+/**
+ * fetch() can't report upload progress, so use XHR for the file POST.
+ * Resolves with the status and raw body like fetch's response.text().
+ */
+function postWithUploadProgress(
+  url: string,
+  body: FormData,
+  onProgress: (fraction: number) => void,
+): Promise<{ status: number; ok: boolean; text: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () =>
+      resolve({
+        status: xhr.status,
+        ok: xhr.status >= 200 && xhr.status < 300,
+        text: xhr.responseText ?? "",
+      });
+    xhr.onerror = () => reject(new Error("Network error while uploading"));
+    xhr.ontimeout = () => reject(new Error("Upload timed out"));
+    xhr.send(body);
+  });
 }
 
 function UploadStepFallback() {

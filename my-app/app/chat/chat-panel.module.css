@@ -821,3 +821,9 @@
   color: var(--color-brand);
   text-decoration: underline;
 }
+
+/* Progress bar shown in the assistant bubble while waiting for the first words. */
+.answerProgress {
+  width: min(320px, 100%);
+  min-width: 0;
+}

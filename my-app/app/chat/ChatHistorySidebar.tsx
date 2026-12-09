@@ -1,5 +1,6 @@
 "use client";
 
+import ProgressBar from "@/components/progress/ProgressBar";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
@@ -197,7 +198,15 @@ export default function ChatHistorySidebar({
       {error ? <p className={styles.errorRow}>{error}</p> : null}
 
       {loading && sessions === null ? (
-        <p className={styles.statusRow}>{labels.loading}</p>
+        <div className={styles.statusRow}>
+          <ProgressBar
+            label={labels.loading}
+            estimateKey="chat-list"
+            defaultMs={1200}
+            language={currentLanguage}
+            compact
+          />
+        </div>
       ) : null}
 
       <div className={styles.list}>

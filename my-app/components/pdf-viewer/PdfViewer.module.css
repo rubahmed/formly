@@ -154,6 +154,12 @@
   color: rgba(255, 255, 255, 0.6);
   font-size: 14px;
   text-align: center;
+  display: flex;
+  justify-content: center;
+  /* The viewer is dark; retint the shared progress bar. */
+  --color-text-primary: rgba(255, 255, 255, 0.85);
+  --color-text-secondary: rgba(255, 255, 255, 0.6);
+  --color-border: rgba(255, 255, 255, 0.18);
 }
 
 .error {

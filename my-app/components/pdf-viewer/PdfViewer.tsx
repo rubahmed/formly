@@ -1,5 +1,6 @@
 "use client";
 
+import ProgressBar from "@/components/progress/ProgressBar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./PdfViewer.module.css";
 
@@ -22,14 +23,23 @@ type Props = {
   url: string;
   fileName: string;
   onSelectText: (text: string) => void;
+  language?: string;
+  loadingLabel?: string;
 };
 
-export default function PdfViewer({ url, fileName, onSelectText }: Props) {
+export default function PdfViewer({
+  url,
+  fileName,
+  onSelectText,
+  language = "en",
+  loadingLabel = "Loading PDF…",
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const floatingBtnRef = useRef<HTMLButtonElement>(null);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [floatingBtn, setFloatingBtn] = useState<FloatingBtn | null>(null);
   const [pageCount, setPageCount] = useState(0);
+  const [loadFraction, setLoadFraction] = useState(0);
   const [zoom, setZoom] = useState(1.0);
   const [error, setError] = useState("");
   const pdfRef = useRef<unknown>(null);
@@ -52,7 +62,11 @@ export default function PdfViewer({ url, fileName, onSelectText }: Props) {
           import.meta.url,
         ).toString();
 
-        const pdf = await pdfjsLib.getDocument({ url }).promise;
+        const task = pdfjsLib.getDocument({ url });
+        task.onProgress = ({ loaded, total }: { loaded: number; total: number }) => {
+          if (!cancelled && total > 0) setLoadFraction(loaded / total);
+        };
+        const pdf = await task.promise;
         if (cancelled) return;
         pdfRef.current = pdf;
         setPageCount(pdf.numPages);
@@ -457,7 +471,15 @@ export default function PdfViewer({ url, fileName, onSelectText }: Props) {
       </div>
 
       {pageCount === 0 && !error && (
-        <div className={styles.loading}>Loading PDF…</div>
+        <div className={styles.loading}>
+          <ProgressBar
+            label={loadingLabel}
+            estimateKey="pdf-load"
+            defaultMs={3000}
+            value={loadFraction}
+            language={language}
+          />
+        </div>
       )}
     </div>
   );

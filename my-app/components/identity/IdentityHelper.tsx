@@ -1,5 +1,6 @@
 "use client";
 
+import ProgressBar from "@/components/progress/ProgressBar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IconCopy, IconUserCheck, IconX } from "@tabler/icons-react";
 import { convertDate, type CalendarId, type DateOrder } from "@/lib/date-convert";
@@ -263,6 +264,15 @@ function NameTab({ labels, language }: { labels: IdentityLabels; language: strin
       <button type="button" className={styles.primaryBtn} onClick={suggest} disabled={loading || !fullName.trim()}>
         {loading ? labels.suggesting : labels.suggest}
       </button>
+      {loading ? (
+        <ProgressBar
+          label={labels.suggesting}
+          estimateKey="name-suggest"
+          defaultMs={4000}
+          language={language}
+          compact
+        />
+      ) : null}
       {error ? <p className={styles.error}>{error}</p> : null}
 
       {result ? (

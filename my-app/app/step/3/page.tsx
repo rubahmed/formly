@@ -1,5 +1,6 @@
 "use client";
 
+import ProgressBar from "@/components/progress/ProgressBar";
 import {
   Suspense,
   useCallback,
@@ -563,9 +564,14 @@ function ChatThread({
         aria-live="polite"
       >
         {isHydrating ? (
-          <p className={styles.disclaimer} style={{ padding: "var(--space-4)" }}>
-            {labels.loadingDocument}
-          </p>
+          <div style={{ padding: "var(--space-4)" }}>
+            <ProgressBar
+              label={labels.loadingDocument}
+              estimateKey="chat-load"
+              defaultMs={2000}
+              language={language}
+            />
+          </div>
         ) : !hasConversation ? (
           <div className={styles.emptyState}>
             <div className={styles.emptyIcon}>
@@ -607,11 +613,22 @@ function ChatThread({
             <div className={styles.bubbleAvatar}>
               <IconSparkles size={11} aria-hidden />
             </div>
-            <div className={styles.typingDots} aria-label={labels.chatWaiting}>
-              <span />
-              <span />
-              <span />
-            </div>
+            {status === "submitted" ? (
+              <ProgressBar
+                label={labels.chatWaiting}
+                estimateKey="chat-answer"
+                defaultMs={6000}
+                language={language}
+                compact
+                className={styles.answerProgress}
+              />
+            ) : (
+              <div className={styles.typingDots} aria-label={labels.chatWaiting}>
+                <span />
+                <span />
+                <span />
+              </div>
+            )}
           </div>
         ) : null}
 
@@ -996,6 +1013,8 @@ function ChatPageContent() {
                     url={sidebarDocument.fileUrl}
                     fileName={sidebarDocument.fileName}
                     onSelectText={handleAskAboutSelection}
+                    language={selectedLanguage.code}
+                    loadingLabel={labels.pdfLoading}
                   />
                 ) : (
                   <img
@@ -1048,9 +1067,14 @@ function ChatPageContent() {
             </div>
           ) : !sessionId ? (
             <div className={styles.messages}>
-              <p className={styles.disclaimer} style={{ padding: "var(--space-4)" }}>
-                {labels.loadingDocument}
-              </p>
+              <div style={{ padding: "var(--space-4)" }}>
+                <ProgressBar
+                  label={labels.loadingDocument}
+                  estimateKey="session-start"
+                  defaultMs={1500}
+                  language={selectedLanguage.code}
+                />
+              </div>
             </div>
           ) : (
             <ChatThread
