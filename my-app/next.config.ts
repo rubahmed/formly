@@ -14,6 +14,20 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: appDir,
   },
+  // lib/name-mapping.ts reads this at runtime with fs; make sure Vercel
+  // bundles it with the function.
+  outputFileTracingIncludes: {
+    "/api/name-mapping": ["./content/**/*"],
+  },
+  // PostHog reverse proxy (see instrumentation-client.ts).
+  skipTrailingSlashRedirect: true,
+  async rewrites() {
+    return [
+      { source: "/ingest/static/:path*", destination: "https://us-assets.i.posthog.com/static/:path*" },
+      { source: "/ingest/array/:path*", destination: "https://us-assets.i.posthog.com/array/:path*" },
+      { source: "/ingest/:path*", destination: "https://us.i.posthog.com/:path*" },
+    ];
+  },
   async redirects() {
     return [
       { source: "/upload", destination: "/step/1", permanent: false },

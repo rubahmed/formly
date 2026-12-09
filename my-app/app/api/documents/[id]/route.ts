@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readDeviceId } from "@/lib/device";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -19,6 +20,11 @@ export async function GET(
       return Response.json({ error: "Invalid document id" }, { status: 400 });
     }
 
+    const deviceId = await readDeviceId();
+    if (!deviceId) {
+      return Response.json({ error: "Document not found" }, { status: 404 });
+    }
+
     const supabase = createAdminClient();
 
     const [{ data: document, error: documentError }, { data: actionItems, error: actionItemsError }] =
@@ -27,10 +33,11 @@ export async function GET(
           .from("documents")
           .select("*")
           .eq("id", id)
+          .eq("user_id", deviceId)
           .maybeSingle(),
         supabase
           .from("action_items")
-          .select("id, title, detail, sort_order")
+          .select("*")
           .eq("document_id", id)
           .order("sort_order", { ascending: true }),
       ]);
@@ -93,6 +100,8 @@ export async function GET(
         title: item.title,
         detail: item.detail,
         sortOrder: item.sort_order,
+        dueDate: item.due_date ?? null,
+        dueRule: item.due_rule ?? null,
       })),
     });
   } catch {

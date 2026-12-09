@@ -1,9 +1,14 @@
 "use client";
 
+import ProgressBar from "@/components/progress/ProgressBar";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { track } from "@/lib/analytics";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import styles from "./chat-history-sidebar.module.css";
+
+/** Fired on window when the chat list should reload. */
+export const CHATS_CHANGED_EVENT = "formly:chats-changed";
 
 export type ChatSessionSummary = {
   id: string;
@@ -63,6 +68,12 @@ export default function ChatHistorySidebar({
 
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
+  // Reload when a chat changes elsewhere on the page (e.g. it got its title).
+  useEffect(() => {
+    window.addEventListener(CHATS_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(CHATS_CHANGED_EVENT, refresh);
+  }, [refresh]);
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -113,6 +124,7 @@ export default function ChatHistorySidebar({
         sessionId: session.id,
         language: currentLanguage,
       });
+      track("chat_started");
       router.push(`/step/3?${params.toString()}`);
       refresh();
     } catch {
@@ -143,6 +155,7 @@ export default function ChatHistorySidebar({
       if (!res.ok && res.status !== 204) {
         throw new Error(`HTTP ${res.status}`);
       }
+      track("chat_deleted", { was_open: s.id === currentSessionId });
       // If the user deleted the chat they're viewing, drop them back to /step/3
       // with the same document so the auto-create kicks in.
       if (s.id === currentSessionId) {
@@ -188,7 +201,15 @@ export default function ChatHistorySidebar({
       {error ? <p className={styles.errorRow}>{error}</p> : null}
 
       {loading && sessions === null ? (
-        <p className={styles.statusRow}>{labels.loading}</p>
+        <div className={styles.statusRow}>
+          <ProgressBar
+            label={labels.loading}
+            estimateKey="chat-list"
+            defaultMs={1200}
+            language={currentLanguage}
+            compact
+          />
+        </div>
       ) : null}
 
       <div className={styles.list}>

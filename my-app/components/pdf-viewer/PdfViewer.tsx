@@ -1,6 +1,8 @@
 "use client";
 
+import ProgressBar from "@/components/progress/ProgressBar";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { track } from "@/lib/analytics";
 import styles from "./PdfViewer.module.css";
 
 type Highlight = {
@@ -22,14 +24,23 @@ type Props = {
   url: string;
   fileName: string;
   onSelectText: (text: string) => void;
+  language?: string;
+  loadingLabel?: string;
 };
 
-export default function PdfViewer({ url, fileName, onSelectText }: Props) {
+export default function PdfViewer({
+  url,
+  fileName,
+  onSelectText,
+  language = "en",
+  loadingLabel = "Loading PDF…",
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const floatingBtnRef = useRef<HTMLButtonElement>(null);
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [floatingBtn, setFloatingBtn] = useState<FloatingBtn | null>(null);
   const [pageCount, setPageCount] = useState(0);
+  const [loadFraction, setLoadFraction] = useState(0);
   const [zoom, setZoom] = useState(1.0);
   const [error, setError] = useState("");
   const pdfRef = useRef<unknown>(null);
@@ -52,7 +63,11 @@ export default function PdfViewer({ url, fileName, onSelectText }: Props) {
           import.meta.url,
         ).toString();
 
-        const pdf = await pdfjsLib.getDocument({ url }).promise;
+        const task = pdfjsLib.getDocument({ url });
+        task.onProgress = ({ loaded, total }: { loaded: number; total: number }) => {
+          if (!cancelled && total > 0) setLoadFraction(loaded / total);
+        };
+        const pdf = await task.promise;
         if (cancelled) return;
         pdfRef.current = pdf;
         setPageCount(pdf.numPages);
@@ -204,6 +219,30 @@ export default function PdfViewer({ url, fileName, onSelectText }: Props) {
           `;
           textLayerEl.appendChild(span);
         }
+
+        // Form layer — real inputs over the PDF's fill-in fields (AcroForm
+        // widgets). Values live in pdf.annotationStorage, so they survive
+        // re-renders (zoom) and are written into the file on Download.
+        const annotations = await page.getAnnotations({ intent: "display" });
+        if (cancelled) return;
+        let formLayerEl = container.querySelector<HTMLDivElement>(`.${styles.formLayer}`);
+        if (!formLayerEl) {
+          formLayerEl = document.createElement("div");
+          formLayerEl.className = styles.formLayer;
+          container.appendChild(formLayerEl);
+        }
+        formLayerEl.innerHTML = "";
+        const cssViewport = page.getViewport({ scale: zoom });
+        for (const annotation of annotations) {
+          const field = buildFormField(
+            annotation as WidgetAnnotation,
+            cssViewport,
+            pdf.annotationStorage,
+            pdfjsLib.Util.normalizeRect,
+            zoom,
+          );
+          if (field) formLayerEl.appendChild(field);
+        }
       }
     }
 
@@ -218,6 +257,8 @@ export default function PdfViewer({ url, fileName, onSelectText }: Props) {
   useEffect(() => {
     function handleMouseUp(e: MouseEvent) {
       if (floatingBtnRef.current?.contains(e.target as Node)) return;
+      // Typing or selecting inside a form field is not a highlight.
+      if ((e.target as HTMLElement | null)?.closest?.(`.${styles.formLayer}`)) return;
 
       const selection = window.getSelection();
       const text = selection?.toString().trim();
@@ -335,10 +376,25 @@ export default function PdfViewer({ url, fileName, onSelectText }: Props) {
   }, []);
 
   const handleDownload = useCallback(async () => {
+    track("form_downloaded");
     const a = document.createElement("a");
-    a.href = url;
+    let objectUrl: string | null = null;
+    try {
+      // Save the PDF with whatever the user typed into its fields.
+      const pdf = pdfRef.current as { saveDocument?: () => Promise<Uint8Array> } | null;
+      if (pdf?.saveDocument) {
+        const bytes = await pdf.saveDocument();
+        objectUrl = URL.createObjectURL(
+          new Blob([bytes as BlobPart], { type: "application/pdf" }),
+        );
+      }
+    } catch (e) {
+      console.warn("[PdfViewer] could not save filled form, downloading original:", e);
+    }
+    a.href = objectUrl ?? url;
     a.download = fileName;
     a.click();
+    if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl!), 10_000);
   }, [url, fileName]);
 
   if (error) {
@@ -417,8 +473,120 @@ export default function PdfViewer({ url, fileName, onSelectText }: Props) {
       </div>
 
       {pageCount === 0 && !error && (
-        <div className={styles.loading}>Loading PDF…</div>
+        <div className={styles.loading}>
+          <ProgressBar
+            label={loadingLabel}
+            estimateKey="pdf-load"
+            defaultMs={3000}
+            value={loadFraction}
+            language={language}
+          />
+        </div>
       )}
     </div>
   );
+}
+
+// ---- Fillable form fields -------------------------------------------------
+
+type WidgetAnnotation = {
+  id: string;
+  subtype: string;
+  fieldType?: "Tx" | "Btn" | "Ch" | "Sig";
+  fieldName?: string;
+  alternativeText?: string;
+  fieldValue?: string | string[] | null;
+  rect: number[];
+  readOnly?: boolean;
+  hidden?: boolean;
+  multiLine?: boolean;
+  maxLen?: number;
+  checkBox?: boolean;
+  radioButton?: boolean;
+  pushButton?: boolean;
+  exportValue?: string;
+  buttonValue?: string;
+  options?: { exportValue: string; displayValue: string }[];
+};
+
+type AnnotationStorageLike = {
+  getValue: (id: string, defaultValue: object) => object;
+  setValue: (id: string, value: object) => void;
+};
+
+/** The `value` from an annotationStorage entry. */
+function storedValue(storage: AnnotationStorageLike, id: string, initial: unknown): unknown {
+  return (storage.getValue(id, { value: initial }) as { value?: unknown }).value;
+}
+
+type ViewportLike = {
+  convertToViewportRectangle: (rect: number[]) => number[];
+};
+
+/** One HTML input positioned over a PDF form widget, or null to skip it. */
+function buildFormField(
+  a: WidgetAnnotation,
+  viewport: ViewportLike,
+  storage: AnnotationStorageLike,
+  normalizeRect: (rect: number[]) => number[],
+  zoom: number,
+): HTMLElement | null {
+  if (a.subtype !== "Widget" || a.hidden || a.pushButton) return null;
+  // Machine-filled barcode boxes (e.g. USCIS "PDF417BarCode") are not for people.
+  if (/barcode/i.test(a.fieldName ?? "")) return null;
+  if (a.fieldType !== "Tx" && a.fieldType !== "Btn" && a.fieldType !== "Ch") return null;
+
+  const [x1, y1, x2, y2] = normalizeRect(viewport.convertToViewportRectangle(a.rect));
+  const width = x2 - x1;
+  const height = y2 - y1;
+  if (width < 2 || height < 2) return null;
+
+  const label = a.alternativeText || a.fieldName?.split(".").pop()?.replace(/\[\d+\]$/, "") || "Form field";
+  let el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+
+  if (a.fieldType === "Btn") {
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    // Radio buttons and checkboxes: "on" means this widget's export value.
+    const onValue = a.radioButton ? a.buttonValue : a.exportValue;
+    const initial = a.fieldValue != null && a.fieldValue !== "Off" && a.fieldValue === onValue;
+    input.checked = Boolean(storedValue(storage, a.id, initial));
+    input.addEventListener("change", () => {
+      storage.setValue(a.id, { value: input.checked });
+    });
+    el = input;
+  } else if (a.fieldType === "Ch") {
+    const select = document.createElement("select");
+    select.appendChild(new Option("", ""));
+    for (const opt of a.options ?? []) {
+      select.appendChild(new Option(opt.displayValue, opt.exportValue));
+    }
+    const stored = storedValue(storage, a.id, a.fieldValue ?? "");
+    select.value = Array.isArray(stored) ? String(stored[0] ?? "") : String(stored ?? "");
+    select.addEventListener("change", () => {
+      storage.setValue(a.id, { value: select.value ? [select.value] : [] });
+    });
+    el = select;
+  } else {
+    const input = a.multiLine ? document.createElement("textarea") : document.createElement("input");
+    if (input instanceof HTMLInputElement) input.type = "text";
+    if (a.maxLen) input.maxLength = a.maxLen;
+    const stored = storedValue(storage, a.id, a.fieldValue ?? "");
+    input.value = typeof stored === "string" ? stored : "";
+    input.addEventListener("input", () => {
+      storage.setValue(a.id, { value: input.value });
+    });
+    input.style.fontSize = `${Math.max(8, Math.min(height * 0.7, 12 * zoom))}px`;
+    el = input;
+  }
+
+  el.className = styles.formField;
+  el.setAttribute("aria-label", label);
+  el.title = label;
+  if (a.readOnly) el.setAttribute("disabled", "");
+  el.style.left = `${x1}px`;
+  el.style.top = `${y1}px`;
+  el.style.width = `${width}px`;
+  el.style.height = `${height}px`;
+  return el;
 }

@@ -1,4 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readDeviceId } from "@/lib/device";
+import type { CitationSource } from "@/lib/citations";
+import type { ChatEscalation } from "@/app/api/chat/route";
 
 export const runtime = "nodejs";
 
@@ -19,8 +22,12 @@ type MessageRow = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  message_meta: { citations?: CitationSource[]; escalation?: ChatEscalation } | null;
   created_at: string;
 };
+
+const notFound = () =>
+  Response.json({ error: "Chat session not found" }, { status: 404 });
 
 export async function GET(
   _req: Request,
@@ -31,15 +38,19 @@ export async function GET(
     return Response.json({ error: "Invalid session id" }, { status: 400 });
   }
 
+  const deviceId = await readDeviceId();
+  if (!deviceId) return notFound();
+
   const supabase = createAdminClient();
 
-  // No accounts: look the session up directly by id (service role).
+  // Only sessions created on this device.
   const { data: sessionData, error: sessionError } = await supabase
     .from("chat_sessions")
     .select(
       "id, document_id, title, language, created_at, updated_at, documents(file_name, form_type)",
     )
     .eq("id", id)
+    .eq("user_id", deviceId)
     .maybeSingle();
 
   if (sessionError) {
@@ -48,15 +59,13 @@ export async function GET(
       { status: 500 },
     );
   }
-  if (!sessionData) {
-    return Response.json({ error: "Chat session not found" }, { status: 404 });
-  }
+  if (!sessionData) return notFound();
 
   const session = sessionData as unknown as SessionRow;
 
   const { data: messageData, error: messagesError } = await supabase
     .from("messages")
-    .select("id, role, content, created_at")
+    .select("id, role, content, message_meta, created_at")
     .eq("session_id", id)
     .order("created_at", { ascending: true });
 
@@ -84,6 +93,8 @@ export async function GET(
       id: m.id,
       role: m.role,
       content: m.content,
+      citations: m.message_meta?.citations ?? [],
+      escalation: m.message_meta?.escalation,
       createdAt: m.created_at,
     })),
   });
@@ -98,15 +109,56 @@ export async function DELETE(
     return Response.json({ error: "Invalid session id" }, { status: 400 });
   }
 
+  const deviceId = await readDeviceId();
+  if (!deviceId) return notFound();
+
   const supabase = createAdminClient();
 
-  const { error } = await supabase.from("chat_sessions").delete().eq("id", id);
+  const { data: session } = await supabase
+    .from("chat_sessions")
+    .select("id, document_id")
+    .eq("id", id)
+    .eq("user_id", deviceId)
+    .maybeSingle();
+  if (!session) return notFound();
+
+  // Deletes the session and (via cascade) its messages.
+  const { error } = await supabase
+    .from("chat_sessions")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", deviceId);
 
   if (error) {
     return Response.json(
       { error: "Could not delete chat session", details: error.message },
       { status: 500 },
     );
+  }
+
+  // If no other chat uses this upload, delete the document, its action items
+  // (cascade) and the stored file too, so nothing about it is kept.
+  if (session.document_id) {
+    const { count } = await supabase
+      .from("chat_sessions")
+      .select("id", { count: "exact", head: true })
+      .eq("document_id", session.document_id);
+    if (!count) {
+      const { data: doc } = await supabase
+        .from("documents")
+        .select("storage_path")
+        .eq("id", session.document_id)
+        .eq("user_id", deviceId)
+        .maybeSingle();
+      if (doc?.storage_path) {
+        await supabase.storage.from("documents").remove([doc.storage_path]);
+      }
+      await supabase
+        .from("documents")
+        .delete()
+        .eq("id", session.document_id)
+        .eq("user_id", deviceId);
+    }
   }
 
   return new Response(null, { status: 204 });

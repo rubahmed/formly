@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getOrCreateDeviceId } from "@/lib/device";
 import type { AiExtractionPayload, ReviewField } from "@/types/review-field";
 import {
   dedupeFieldKeys,
@@ -47,6 +48,7 @@ function inferFormMetadata(fileName: string) {
 
 export async function POST(req: Request) {
   try {
+    const deviceId = await getOrCreateDeviceId();
     const formData = await req.formData();
     const file = formData.get("file");
     const language = (formData.get("language") as LanguageCode | null) ?? "en";
@@ -66,7 +68,7 @@ export async function POST(req: Request) {
     const { data: createdDoc, error: docError } = await supabase
       .from("documents")
       .insert({
-        user_id: null,
+        user_id: deviceId,
         file_name: file.name,
         form_type: formType,
         form_description: formDescription,
@@ -178,8 +180,22 @@ export async function POST(req: Request) {
             title: item.title,
             detail: item.detail,
             sort_order: i + 1,
+            due_date: item.dueDate,
+            due_rule: item.dueRule,
           }));
-          const { error: aiErr } = await sb.from("action_items").insert(rows);
+          let { error: aiErr } = await sb.from("action_items").insert(rows);
+          // Database without the deadline columns (sql/09): save without them.
+          if (aiErr && /due_(date|rule)/.test(aiErr.message)) {
+            console.warn("[upload] action_items has no due_date/due_rule columns; run sql/09_action_item_deadlines.sql");
+            ({ error: aiErr } = await sb
+              .from("action_items")
+              .insert(rows.map((r) => {
+                const rest: Record<string, unknown> = { ...r };
+                delete rest.due_date;
+                delete rest.due_rule;
+                return rest;
+              })));
+          }
           if (aiErr) {
             console.warn("[upload] action items insert failed:", aiErr.message);
           } else {

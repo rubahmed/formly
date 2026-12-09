@@ -174,10 +174,44 @@ unaffected by RTL inheritance.
   `form_reference`; `/api/chat` retrieves relevant chunks via `lib/citations.ts`
   and injects them into the system prompt.
 - **Conversation persistence** — refreshing `/chat` resets to the seed thread.
-- **Auth** — **Removed.** There is no sign-in; API routes use the Supabase
-  service-role client and rows are saved with `user_id = null`.
+- **Auth** — **Removed.** There is no sign-in. Each browser gets an anonymous
+  device id in an httpOnly `formly_device` cookie (`lib/device.ts`); documents
+  and chats are saved with `user_id = <device id>` and every API route only
+  returns that device's rows. Deleting a chat also deletes its upload.
+- **Fillable forms** — `components/pdf-viewer/PdfViewer.tsx` draws inputs over
+  the PDF's own form fields; "Download" saves a filled copy (pdf.js
+  `saveDocument`). Nothing typed into the form is sent to the server.
+- **Sources** — answers cite rows in `form_reference`. On a new Supabase
+  project, fill it once with `node backend/seed-form-reference.js` (needs the
+  Supabase env vars).
 - **Citations** — **Done.** `form_reference` chunks are retrieved per query and
   rendered as citation chips in `MessageBubble`; each links to `/citations/[id]`.
+- **Chat titles** — after the first message, `lib/chat-title.ts` asks the fast
+  model for a 2–5 word title (falls back to the truncated question).
+- **"Not sure" + escalation** — `lib/escalation.ts`. Before answering, the fast
+  model sorts the question (general / form fact / personal status / legal
+  advice). Personal-status and legal-advice questions, and form-fact questions
+  whose retrieved passages don't contain the answer, get an "I'm not sure"
+  card with questions to bring to a lawyer and free legal-help links.
+  Measure it with `npm run eval:abstain` (dev server must be running); cases
+  are in `my-app/eval/abstention-cases.json`, reports in `my-app/eval/reports/`.
+- **Name & date helper** — "Name & date help" on step 3.
+  - Names: `lib/name-mapping.ts` suggests Family / Given / Middle options with
+    an explanation, using `my-app/content/cultural-conventions.md` (sourced
+    reference for Arab, Spanish/Latin American, East Asian and single names, plus
+    other mismatches). Fixed rules win over the AI (single names, passport
+    lines). The user must confirm; nothing is filled automatically and nothing
+    is stored on the server (confirmed spelling stays in localStorage).
+  - Dates: `lib/date-convert.ts`, no AI. Converts day-first, Hijri, Persian,
+    Ethiopian and Thai Buddhist dates to mm/dd/yyyy and flags ambiguous ones.
+- **Analytics** — PostHog, events only (`instrumentation-client.ts`,
+  `lib/analytics.ts`). No autocapture, session replay or person profiles;
+  URLs are stripped of document/session ids before sending, and event
+  properties are counts, durations and enums — never anything the user typed
+  or uploaded. Off unless `NEXT_PUBLIC_POSTHOG_KEY` is set.
+- **Calendar** — action items with a stated deadline get an "Add to Google
+  Calendar" link (`lib/google-calendar.ts`, no sign-in). Needs
+  `sql/09_action_item_deadlines.sql`.
 
 ---
 
@@ -187,8 +221,9 @@ unaffected by RTL inheritance.
 
 - Node.js 18+ (the AI SDK requires it; Next.js 16 wants 18.18+).
 - npm 10+ (or another package manager — examples below assume npm).
-- An OpenAI API key with access to `gpt-4o-mini`. Get one at
-  [platform.openai.com/api-keys](https://platform.openai.com/api-keys).
+- A free Gemini API key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+  `GEMINI_MODEL` (chat + extraction) and `GEMINI_FAST_MODEL` (titles, question
+  sorting, name suggestions) are optional overrides; see `.env.local.example`.
 
 ### First-time setup
 
@@ -233,6 +268,7 @@ npm run build       # production build; also runs the TS checker
 npm run start       # serve the production build
 npm run lint        # ESLint (eslint.config.mjs)
 npx tsc --noEmit    # type-check without emitting
+npm run eval:abstain  # abstention eval against the running dev server
 
 # Populate form_reference (run from repo root, once or after adding new PDFs)
 node backend/scraper.js                   # crawl ssa.gov/prepare (default)
@@ -242,16 +278,15 @@ node backend/seed-form-reference.js       # seed from bundled pdfs/ only
 
 ### Deployment
 
-The app is a stock Next.js 16 project, so any Next-compatible host works
-(Vercel is the easiest path). Required env vars:
+Vercel, imported from GitHub (`rubahmed/formly`), **Root Directory: `my-app`**.
+Every push to `main` deploys to production; other branches get preview URLs.
 
-| Variable | Used by |
-| -------- | ------- |
-| `GOOGLE_GENERATIVE_AI_API_KEY` | Gemini (free tier) for `/api/chat` and upload extraction |
-| `OPENAI_API_KEY` | Optional fallback when no Gemini key is set |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase client (browser + server) |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase browser client, scraper fallback |
-| `SUPABASE_SERVICE_ROLE_KEY` | **Required.** All API routes (no sign-in), scraper |
+Environment variables (Project → Settings → Environment Variables):
+`GOOGLE_GENERATIVE_AI_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL`,
+`NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+`NEXT_PUBLIC_POSTHOG_KEY`, and optionally `GEMINI_MODEL` /
+`GEMINI_FAST_MODEL`. `NEXT_PUBLIC_*` values are baked in at build time, so
+redeploy after changing them.
 
 ### Troubleshooting
 

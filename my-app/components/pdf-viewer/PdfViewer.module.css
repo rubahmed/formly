@@ -154,6 +154,12 @@
   color: rgba(255, 255, 255, 0.6);
   font-size: 14px;
   text-align: center;
+  display: flex;
+  justify-content: center;
+  /* The viewer is dark; retint the shared progress bar. */
+  --color-text-primary: rgba(255, 255, 255, 0.85);
+  --color-text-secondary: rgba(255, 255, 255, 0.6);
+  --color-border: rgba(255, 255, 255, 0.18);
 }
 
 .error {
@@ -169,4 +175,51 @@
   color: #0071e3;
   text-decoration: underline;
   font-size: 13px;
+}
+
+/* Fillable form fields drawn over the PDF's own blanks. The layer itself
+   lets clicks through (so text selection still works); only the inputs
+   catch them. */
+.formLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.formField {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 2px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: rgba(0, 84, 255, 0.1);
+  color: #111;
+  font-family: Helvetica, Arial, sans-serif;
+  line-height: 1.1;
+  pointer-events: auto;
+  resize: none;
+  outline: none;
+}
+
+.formField:hover {
+  border-color: rgba(0, 84, 255, 0.45);
+}
+
+.formField:focus {
+  background: rgba(255, 255, 255, 0.95);
+  border-color: #0054ff;
+  box-shadow: 0 0 0 2px rgba(0, 84, 255, 0.25);
+}
+
+.formField[type="checkbox"] {
+  padding: 0;
+  accent-color: #0054ff;
+  cursor: pointer;
+}
+
+select.formField {
+  padding: 0;
+  font-size: 11px;
 }

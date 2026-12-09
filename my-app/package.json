@@ -8,7 +8,8 @@
     "dev:webpack": "next dev --webpack",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "eval:abstain": "node scripts/eval-abstention.mjs"
   },
   "dependencies": {
     "@ai-sdk/google": "^3.0.153",
@@ -20,6 +21,7 @@
     "next": "^16.2.6",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^5.7.284",
+    "posthog-js": "^1.458.2",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "zod": "^4.4.3"

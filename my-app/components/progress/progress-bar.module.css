@@ -1,0 +1,80 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 420px;
+  padding: var(--space-3, 12px) 0;
+}
+
+.compact {
+  padding: 4px 0;
+  gap: 4px;
+}
+
+.labels {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  row-gap: 2px;
+  font-size: var(--text-sm, 13px);
+  color: var(--color-text-secondary);
+}
+
+.compact .labels {
+  font-size: var(--text-xs, 11px);
+}
+
+.label {
+  color: var(--color-text-primary, inherit);
+}
+
+.eta {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.compact .track {
+  height: 4px;
+}
+
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--color-blue);
+  transition: width 0.25s linear;
+}
+
+[dir="rtl"] .fill {
+  inset: 0 0 0 auto;
+}
+
+/* Soft shimmer once we're past the estimate, so it never looks frozen. */
+.overdue .fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fill { transition: none; }
+  .overdue .fill::after { animation: none; }
+}

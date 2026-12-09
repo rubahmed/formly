@@ -1,21 +1,36 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readDeviceId } from "@/lib/device";
 import { getChatModel } from "@/lib/ai-model";
+import { fetchFormContext } from "@/lib/form-retrieval";
+import { generateChatTitle } from "@/lib/chat-title";
+import {
+  assessQuestion,
+  decideEscalation,
+  escalationPromptBlock,
+  passagesAnswerQuestion,
+  LEGAL_HELP_LINKS,
+  type EscalationReason,
+} from "@/lib/escalation";
 import { convertToModelMessages, streamText, type UIMessage } from "ai";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  buildCitationSource,
-  uniqueCitationSources,
-  type CitationSource,
-  type FormReferenceRow,
-} from "@/lib/citations";
+import type { CitationSource } from "@/lib/citations";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
 type LanguageCode = "en" | "es" | "zh" | "ar" | "fr";
 
+export type ChatEscalation = {
+  reason: EscalationReason;
+  explanation: string;
+  askAProfessional: string[];
+  helpLinks: { label: string; href: string }[];
+};
+
 export type ChatMessageMetadata = {
   sources?: CitationSource[];
+  /** Present when formly was not sure about the answer. */
+  escalation?: ChatEscalation;
 };
 
 export type ChatUIMessage = UIMessage<ChatMessageMetadata>;
@@ -141,217 +156,6 @@ async function fetchDocumentContext(
   };
 }
 
-const STOP_WORDS = new Set([
-  "about",
-  "after",
-  "also",
-  "and",
-  "any",
-  "are",
-  "can",
-  "could",
-  "docs",
-  "document",
-  "documents",
-  "does",
-  "for",
-  "form",
-  "from",
-  "have",
-  "how",
-  "into",
-  "need",
-  "needed",
-  "needs",
-  "please",
-  "should",
-  "that",
-  "the",
-  "this",
-  "what",
-  "when",
-  "where",
-  "which",
-  "with",
-  "you",
-  "your",
-]);
-
-function getSearchTerms(value: string, maxTerms: number): string[] {
-  const seen = new Set<string>();
-  const terms: string[] = [];
-
-  for (const term of value
-    .split(/\s+/)
-    .map((word) => word.replace(/[^\w-]/g, ""))
-    .filter((word) => word.length > 2)) {
-    const normalized = term.toLowerCase();
-    if (STOP_WORDS.has(normalized) || seen.has(normalized)) continue;
-    seen.add(normalized);
-    terms.push(term);
-    if (terms.length >= maxTerms) break;
-  }
-
-  return terms;
-}
-
-function scoreReferenceRow(
-  row: FormReferenceRow,
-  weightedTerms: { term: string; weight: number }[],
-  formKey?: string,
-): number {
-  const haystack = [row.section_title, row.content]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-
-  let score = 0;
-  let termsMatched = 0;
-
-  for (const { term, weight } of weightedTerms) {
-    // Count occurrences — a chunk that says "documents" 5 times is more relevant
-    // than one that mentions it once in passing. Cap at 3× to avoid flooding.
-    const occurrences = (haystack.match(new RegExp(term.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) ?? []).length;
-    if (occurrences > 0) {
-      score += weight * Math.min(occurrences, 3);
-      termsMatched++;
-    }
-  }
-
-  // Penalise rows that only hit 1 of several terms — likely a coincidental match
-  const uniqueTerms = new Set(weightedTerms.map((t) => t.term)).size;
-  if (uniqueTerms >= 3 && termsMatched === 1) score *= 0.4;
-
-  // Strong bonus for rows from the user's own form type — cross-form rows that
-  // coincidentally mention the same words (e.g. "race" in a Medicare form) must
-  // score dramatically higher to beat the user's actual form.
-  if (formKey && row.form_key?.toLowerCase() === formKey.toLowerCase()) score += 20;
-
-  if (row.source_url) score += 1;
-  if (row.section_title) score += 0.5;
-
-  return score;
-}
-
-async function fetchReferenceRows(
-  supabase: SupabaseClient,
-  terms: string[],
-  formKey?: string,
-): Promise<FormReferenceRow[]> {
-  const cols =
-    "id, source, source_url, source_title, section_title, page_number, form_key, content";
-  const contentFilter =
-    terms.length > 0
-      ? terms.map((w) => `content.ilike.%${w}%`).join(",")
-      : null;
-
-  // Phase 1: when we know the form type, filter strictly by it so only pages
-  // from that specific form are returned, then rank by question relevance.
-  if (formKey) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let q: any = supabase.from("form_reference").select(cols).eq("form_key", formKey);
-    if (contentFilter) q = q.or(contentFilter);
-    const { data, error } = await q.limit(20);
-    if (!error && data && data.length > 0) return data as FormReferenceRow[];
-    // form_key column may not exist in this environment — fall through
-  }
-
-  // Phase 2: broad content search across all forms
-  if (!contentFilter) return [];
-
-  const { data, error } = await supabase
-    .from("form_reference")
-    .select(cols)
-    .or(contentFilter)
-    .limit(20);
-
-  if (!error && data) return data as FormReferenceRow[];
-
-  // Final fallback for legacy schema without metadata columns
-  const { data: fallback } = await supabase
-    .from("form_reference")
-    .select("id, source, content")
-    .or(contentFilter)
-    .limit(20);
-
-  return (fallback ?? []) as FormReferenceRow[];
-}
-
-// Pull the top relevant sections from form_reference using document-aware search.
-async function fetchFormContext(
-  supabase: SupabaseClient,
-  userQuery: string,
-  documentSearchText: string,
-  formKey?: string,
-): Promise<{ context: string; sources: CitationSource[] }> {
-  const questionTerms = getSearchTerms(userQuery, 8);
-  const documentTerms = getSearchTerms(documentSearchText, 6);
-  // Use all terms for fetching but weight the query heavily for ranking
-  const terms = [...new Set([...questionTerms, ...documentTerms])];
-
-  // Question terms get 4× weight; document terms are secondary context (1×)
-  const weightedTerms = [
-    ...questionTerms.map((term) => ({ term, weight: 4 })),
-    ...documentTerms.map((term) => ({ term, weight: 1 })),
-  ];
-
-  function rankRows(candidates: FormReferenceRow[]) {
-    return candidates
-      .map((row) => ({ row, score: scoreReferenceRow(row, weightedTerms, formKey) }))
-      .filter(({ score }) => score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 5)
-      .map(({ row }) => row);
-  }
-
-  // Always fetch both form-specific rows AND question-only cross-form rows in
-  // parallel. The question might be about a related topic (e.g. immigration
-  // rules) that's better covered by a different document than the uploaded form.
-  const [formRows, crossRows] = await Promise.all([
-    formKey ? fetchReferenceRows(supabase, terms, formKey) : Promise.resolve<FormReferenceRow[]>([]),
-    questionTerms.length > 0
-      ? fetchReferenceRows(supabase, questionTerms)
-      : Promise.resolve<FormReferenceRow[]>([]),
-  ]);
-
-  const merged = [
-    ...formRows,
-    ...crossRows.filter((r) => !formRows.some((f) => f.id === r.id)),
-  ];
-
-  const rankedRows = rankRows(merged);
-
-  if (rankedRows.length === 0) {
-    return { context: "", sources: [] };
-  }
-
-  console.log(
-    "[citations] top ranked rows:",
-    rankedRows.map((row, i) => ({
-      rank: i + 1,
-      source: row.source,
-      source_title: row.source_title,
-      section_title: row.section_title,
-      form_key: row.form_key,
-      page_number: row.page_number,
-      snippet: (row.content ?? "").slice(0, 200),
-    })),
-    ". original query:", userQuery,
-  );
-
-  const context = rankedRows
-    .map((row) => {
-      const title = row.section_title || row.source_title || row.source;
-      return `[${title}]\n${row.content}`;
-    })
-    .join("\n\n---\n\n");
-  const sources = uniqueCitationSources(rankedRows.map(buildCitationSource)).slice(
-    0,
-    3,
-  );
-
-  return { context, sources };
-}
 
 /** Touch updated_at (and optionally set title) so the sidebar resorts by recency. */
 async function bumpSession(
@@ -375,16 +179,23 @@ function buildSystemPrompt(
   language: LanguageCode,
   documentContext: string,
   formReferenceContext: string,
+  escalationBlock = "",
 ): string {
   const languageName = LANGUAGE_NAMES[language] ?? "English";
 
   const base = [
-    "You are formly.ai, a friendly assistant that helps people understand U.S. government forms (immigration, tax, benefits, etc.).",
-    "Explain in plain language. Be concrete: name the part/line/field of the form when you can.",
-    "If you do not know something or the user has not provided enough context, say so honestly and suggest what to check.",
-    "Do not give legal advice or guarantee outcomes; recommend consulting a qualified professional for legal questions.",
-    `Reply in ${languageName}, regardless of the language of the user's question. Keep responses concise (a short paragraph or a brief list).`,
-  ].join(" ");
+    "You are formly.ai. You help people understand U.S. government forms.",
+    "",
+    "HOW TO ANSWER:",
+    "- Be short. Answer in 1 to 3 short sentences. Use a list only for steps or documents, with at most 4 items.",
+    "- Answer the question directly in the first sentence. No intro, no restating the question, no closing offer to help more.",
+    "- Use everyday words a 12-year-old would understand. No legal or government jargon. If you must use a form term (like 'eligibility category' or 'I-94'), explain it in a few plain words the first time.",
+    "- Name the part or question number on the form when it helps (for example: 'Part 2, Question 27').",
+    "- Plain text only. Do not use markdown: no asterisks, no bold, no headings, no links in brackets. For a list, start each line with '- '.",
+    "- If you are not sure, say so in one sentence and say where to check (for example: uscis.gov).",
+    "- Do not give legal advice. Only if the question is about their legal situation, add one short sentence suggesting a lawyer or accredited helper.",
+    `- Reply in ${languageName}, whatever language the question is in.`,
+  ].join("\n");
 
   const docBlock = documentContext
     ? [
@@ -402,6 +213,7 @@ function buildSystemPrompt(
     parts.push(`User's uploaded document:\n${documentContext}`);
   }
   if (refBlock) parts.push(refBlock);
+  if (escalationBlock) parts.push(escalationBlock);
 
   return parts.join("\n\n");
 }
@@ -412,9 +224,16 @@ async function saveMessage(
   role: "user" | "assistant",
   content: string,
   citations?: CitationSource[],
+  escalation?: ChatEscalation,
 ) {
   const row: Record<string, unknown> = { session_id: sessionId, role, content };
-  if (citations?.length) row.message_meta = { citations };
+  if (citations?.length || escalation) {
+    row.message_meta = {
+      ...(citations?.length ? { citations } : {}),
+      ...(escalation ? { escalation } : {}),
+      confidence: escalation ? "unsure" : "confident",
+    };
+  }
   const { error } = await supabase.from("messages").insert(row);
   if (error) console.warn("[saveMessage] error:", error.message);
 }
@@ -426,6 +245,7 @@ export async function POST(req: Request) {
     messages: ChatUIMessage[];
     language?: LanguageCode;
     sessionId?: string;
+    trigger?: string;
   };
 
   const { messages, sessionId } = body;
@@ -438,11 +258,16 @@ export async function POST(req: Request) {
     );
   }
 
-  // No accounts: any session id is readable by the server (service role).
+  // Only sessions created on this device.
+  const deviceId = await readDeviceId();
+  if (!deviceId) {
+    return new Response("Chat session not found", { status: 404 });
+  }
   const { data: session, error: sessionError } = await supabase
     .from("chat_sessions")
     .select("id, document_id, title, language")
     .eq("id", sessionId)
+    .eq("user_id", deviceId)
     .maybeSingle();
 
   if (sessionError || !session) {
@@ -463,16 +288,55 @@ export async function POST(req: Request) {
     ? await fetchDocumentContext(supabase, session.document_id)
     : { context: "", searchText: "" };
 
-  const { context: formContext, sources: citationSources } =
-    await fetchFormContext(
+  const formType = documentResult.formKey?.toUpperCase();
+
+  // First question of a chat: name the chat with a short AI title, in
+  // parallel with the answer (the truncated question is the fallback).
+  const titlePromise =
+    !session.title && lastUserMessage
+      ? generateChatTitle({ question: lastUserMessage, formType, language: lang })
+      : Promise.resolve(null);
+
+  const [
+    { context: formContext, sources: citationSources, retrieval },
+    assessment,
+  ] = await Promise.all([
+    fetchFormContext(
       supabase,
       lastUserMessage,
       documentResult.searchText,
       documentResult.formKey,
-    );
+    ),
+    assessQuestion({ question: lastUserMessage, formType, language: lang }),
+  ]);
   const documentContext = documentResult.context;
 
-  if (lastUserMessage) {
+  // Fact question that matched some passages: check they really state the answer.
+  if (assessment?.kind === "form_fact" && retrieval.grounded) {
+    retrieval.passagesAnswer =
+      (await passagesAnswerQuestion({ question: lastUserMessage, passages: formContext })) ?? false;
+  }
+
+  const decision = decideEscalation(assessment, retrieval);
+  const escalation: ChatEscalation | undefined =
+    decision.confidence === "unsure"
+      ? {
+          reason: decision.reason,
+          explanation: decision.explanation,
+          askAProfessional: decision.askAProfessional,
+          helpLinks: decision.reason === "no_source" ? [] : LEGAL_HELP_LINKS,
+        }
+      : undefined;
+  console.log("[escalation]", {
+    kind: assessment?.kind ?? "assessment_failed",
+    retrieval,
+    confidence: decision.confidence,
+  });
+
+  // On Retry the AI SDK resends the same question (trigger
+  // "regenerate-message"); it was already saved on the first attempt.
+  const isRetry = body.trigger === "regenerate-message";
+  if (lastUserMessage && !isRetry) {
     await saveMessage(supabase, sessionId, "user", lastUserMessage);
     await bumpSession(
       supabase,
@@ -483,7 +347,12 @@ export async function POST(req: Request) {
 
   const result = streamText({
     model: getChatModel(),
-    system: buildSystemPrompt(lang, documentContext, formContext),
+    system: buildSystemPrompt(
+      lang,
+      documentContext,
+      formContext,
+      escalationPromptBlock(decision),
+    ),
     messages: await convertToModelMessages(messages),
     onFinish: async ({ text }: { text: string }) => {
       if (text) {
@@ -493,8 +362,10 @@ export async function POST(req: Request) {
           "assistant",
           text,
           citationSources,
+          escalation,
         );
-        await bumpSession(supabase, sessionId);
+        const aiTitle = await titlePromise;
+        await bumpSession(supabase, sessionId, aiTitle ? { title: aiTitle } : {});
       }
     },
   });
@@ -502,8 +373,11 @@ export async function POST(req: Request) {
   return result.toUIMessageStreamResponse<ChatUIMessage>({
     originalMessages: messages,
     messageMetadata: ({ part }) => {
-      if (part.type === "finish" && citationSources.length > 0) {
-        return { sources: citationSources };
+      if (part.type === "finish" && (citationSources.length > 0 || escalation)) {
+        return {
+          ...(citationSources.length > 0 ? { sources: citationSources } : {}),
+          ...(escalation ? { escalation } : {}),
+        };
       }
     },
     onError: (error: unknown) => {
