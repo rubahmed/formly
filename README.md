@@ -186,6 +186,27 @@ unaffected by RTL inheritance.
   Supabase env vars).
 - **Citations** — **Done.** `form_reference` chunks are retrieved per query and
   rendered as citation chips in `MessageBubble`; each links to `/citations/[id]`.
+- **Chat titles** — after the first message, `lib/chat-title.ts` asks the fast
+  model for a 2–5 word title (falls back to the truncated question).
+- **"Not sure" + escalation** — `lib/escalation.ts`. Before answering, the fast
+  model sorts the question (general / form fact / personal status / legal
+  advice). Personal-status and legal-advice questions, and form-fact questions
+  whose retrieved passages don't contain the answer, get an "I'm not sure"
+  card with questions to bring to a lawyer and free legal-help links.
+  Measure it with `npm run eval:abstain` (dev server must be running); cases
+  are in `my-app/eval/abstention-cases.json`, reports in `my-app/eval/reports/`.
+- **Name & date helper** — "Name & date help" on step 3.
+  - Names: `lib/name-mapping.ts` suggests Family / Given / Middle options with
+    an explanation, using `my-app/content/cultural-conventions.md` (sourced
+    reference for Arab, Spanish/Latin American, East Asian and single names, plus
+    other mismatches). Fixed rules win over the AI (single names, passport
+    lines). The user must confirm; nothing is filled automatically and nothing
+    is stored on the server (confirmed spelling stays in localStorage).
+  - Dates: `lib/date-convert.ts`, no AI. Converts day-first, Hijri, Persian,
+    Ethiopian and Thai Buddhist dates to mm/dd/yyyy and flags ambiguous ones.
+- **Calendar** — action items with a stated deadline get an "Add to Google
+  Calendar" link (`lib/google-calendar.ts`, no sign-in). Needs
+  `sql/09_action_item_deadlines.sql`.
 
 ---
 
@@ -195,8 +216,9 @@ unaffected by RTL inheritance.
 
 - Node.js 18+ (the AI SDK requires it; Next.js 16 wants 18.18+).
 - npm 10+ (or another package manager — examples below assume npm).
-- An OpenAI API key with access to `gpt-4o-mini`. Get one at
-  [platform.openai.com/api-keys](https://platform.openai.com/api-keys).
+- A free Gemini API key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+  `GEMINI_MODEL` (chat + extraction) and `GEMINI_FAST_MODEL` (titles, question
+  sorting, name suggestions) are optional overrides; see `.env.local.example`.
 
 ### First-time setup
 
@@ -241,6 +263,7 @@ npm run build       # production build; also runs the TS checker
 npm run start       # serve the production build
 npm run lint        # ESLint (eslint.config.mjs)
 npx tsc --noEmit    # type-check without emitting
+npm run eval:abstain  # abstention eval against the running dev server
 
 # Populate form_reference (run from repo root, once or after adding new PDFs)
 node backend/scraper.js                   # crawl ssa.gov/prepare (default)

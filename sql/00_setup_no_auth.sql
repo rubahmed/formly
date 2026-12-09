@@ -26,6 +26,8 @@ create table if not exists action_items (
   title       text not null,
   detail      text,
   sort_order  integer not null default 0,
+  due_date    date,             -- real calendar date, when the document states one
+  due_rule    text,             -- relative timing, e.g. "Up to 180 days before your card expires"
   created_at  timestamptz not null default now()
 );
 create index if not exists action_items_document_id_idx on action_items (document_id);

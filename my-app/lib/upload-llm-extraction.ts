@@ -53,6 +53,18 @@ const extractionSchema = z.object({
           .describe(
             "One short sentence, at most 20 words, in everyday words. Include the exact thing that matters (document name, dollar amount, website or date).",
           ),
+        dueDate: z
+          .string()
+          .nullable()
+          .describe(
+            "YYYY-MM-DD only if the document itself states a specific calendar date for this step (e.g. a 'respond by' date on a notice). Otherwise null. Never guess.",
+          ),
+        dueRule: z
+          .string()
+          .nullable()
+          .describe(
+            "If this step has timing that depends on the person (e.g. 'Up to 180 days before your current card expires'), say it in one short plain phrase. Otherwise null.",
+          ),
       }),
     )
     .min(2)
@@ -111,7 +123,12 @@ export function dedupeFieldKeys(fields: ReviewField[]): ReviewField[] {
  * One multimodal LLM call: reads the uploaded file (PDF or image) and returns
  * stored document summary text plus structured review rows for step 2.
  */
-export type ActionItemInput = { title: string; detail: string };
+export type ActionItemInput = {
+  title: string;
+  detail: string;
+  dueDate: string | null;
+  dueRule: string | null;
+};
 
 export async function extractDocumentAndReviewFromUpload(input: {
   buffer: Buffer;
@@ -159,7 +176,7 @@ export async function extractDocumentAndReviewFromUpload(input: {
     "- Say exactly what to do, e.g. 'Bring a copy of your I-94 arrival record' — not 'gather identification'.",
     "- Include the fee amount if known; if not sure, say to check the fee on the agency's website (name it).",
     "- Say where to send or file it (website or office) when known.",
-    "- Mention a deadline only if there is one.",
+    "- Mention a deadline only if there is one. Put a stated calendar date in dueDate, and timing that depends on the person in dueRule. Never invent dates.",
     "",
     "If the file was not attached (too large or unsupported type), infer only from the hints and say clearly that the file could not be read.",
   ].join("\n");
@@ -197,6 +214,8 @@ export async function extractDocumentAndReviewFromUpload(input: {
     actionItems: object.actionItems.map((a) => ({
       title: a.title.trim(),
       detail: a.detail.trim(),
+      dueDate: a.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(a.dueDate.trim()) ? a.dueDate.trim() : null,
+      dueRule: a.dueRule?.trim() || null,
     })),
   };
 }

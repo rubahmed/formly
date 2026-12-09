@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import styles from "./chat-history-sidebar.module.css";
 
+/** Fired on window when the chat list should reload. */
+export const CHATS_CHANGED_EVENT = "formly:chats-changed";
+
 export type ChatSessionSummary = {
   id: string;
   documentId: string | null;
@@ -62,6 +65,12 @@ export default function ChatHistorySidebar({
   const [refreshKey, setRefreshKey] = useState(0);
 
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  // Reload when a chat changes elsewhere on the page (e.g. it got its title).
+  useEffect(() => {
+    window.addEventListener(CHATS_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(CHATS_CHANGED_EVENT, refresh);
+  }, [refresh]);
 
   useEffect(() => {
     let cancelled = false;

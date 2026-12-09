@@ -17,3 +17,16 @@ export function getChatModel(): LanguageModel {
   }
   return openai("gpt-4o-mini");
 }
+
+/**
+ * A cheaper model for small, frequent calls (question assessment, chat
+ * titles). On Gemini's free tier each model has its own quota, so this keeps
+ * the main model's quota for answers and upload extraction.
+ * Override with GEMINI_FAST_MODEL.
+ */
+export function getFastModel(): LanguageModel {
+  if (process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()) {
+    return google(process.env.GEMINI_FAST_MODEL?.trim() || "gemini-3.5-flash-lite");
+  }
+  return openai("gpt-4o-mini");
+}
