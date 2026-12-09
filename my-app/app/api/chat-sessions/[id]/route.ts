@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 
@@ -31,16 +31,9 @@ export async function GET(
     return Response.json({ error: "Invalid session id" }, { status: 400 });
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const supabase = createAdminClient();
 
-  if (!user) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
-  // RLS gates this — wrong owner just returns null.
+  // No accounts: look the session up directly by id (service role).
   const { data: sessionData, error: sessionError } = await supabase
     .from("chat_sessions")
     .select(
@@ -105,14 +98,7 @@ export async function DELETE(
     return Response.json({ error: "Invalid session id" }, { status: 400 });
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return new Response("Unauthorized", { status: 401 });
-  }
+  const supabase = createAdminClient();
 
   const { error } = await supabase.from("chat_sessions").delete().eq("id", id);
 

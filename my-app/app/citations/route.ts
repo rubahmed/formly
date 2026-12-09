@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   uniqueCitationSources,
   type CitationSource,
@@ -10,15 +10,9 @@ export async function GET(req: Request) {
   const sessionId = new URL(req.url).searchParams.get("sessionId");
   if (!sessionId) return Response.json({ sources: [] });
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    return Response.json({ sources: [] }, { status: 401 });
-  }
+  const supabase = createAdminClient();
 
-  // RLS scopes messages to sessions the caller owns.
+  // No accounts: fetch the latest assistant message for this session.
   const { data, error } = await supabase
     .from("messages")
     .select("id, message_meta")

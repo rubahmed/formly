@@ -2,14 +2,14 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Setup
 
-Copy the example env file and fill in your OpenAI key (used by the streaming chat at `/chat`):
+Copy the example env file and fill in your keys:
 
 ```bash
 cp .env.local.example .env.local
-# then edit .env.local and set OPENAI_API_KEY=sk-...
 ```
 
-Get an API key at [platform.openai.com/api-keys](https://platform.openai.com/api-keys).
+- `GOOGLE_GENERATIVE_AI_API_KEY`: free Gemini key from [aistudio.google.com/apikey](https://aistudio.google.com/apikey). It's used for chat and upload extraction.
+- `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`: from Supabase → Project Settings → API. The service-role key is required because there is no sign-in.
 
 ## Getting Started
 
