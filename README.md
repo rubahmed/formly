@@ -63,7 +63,6 @@ spr26-Team-10/
     │       ├── PdfViewer.tsx          ← canvas PDF viewer, text selection, highlight layer
     │       └── PdfViewer.module.css
     ├── lib/
-    │   ├── auth-labels.ts             ← translated login/signup strings (5 languages)
     │   ├── citations.ts               ← CitationSource type + fetchCitations helper
     │   ├── review-labels.ts           ← translated step-2 strings (5 languages)
     │   └── supabaseClient.ts          ← Supabase browser client
@@ -125,7 +124,6 @@ sequenceDiagram
 | `app/chat/messages.ts`            | Exports `seedMessages: UIMessage[]` (for demo polish) and `messageMeta` keyed by id (chips / annotations).  |
 | `app/api/chat/route.ts`           | Edge runtime POST. Resolves `form_key`, fetches relevant `form_reference` chunks via `lib/citations.ts`, builds a grounded system prompt, and streams `gpt-4o-mini` via the AI SDK. |
 | `lib/citations.ts`                | `CitationSource` / `FormReferenceRow` types and `fetchCitations(query, formKey)` — queries `form_reference` for relevant chunks. |
-| `lib/auth-labels.ts`              | Translation map (en/es/zh/ar/fr) for all login and sign-up UI strings. |
 | `lib/review-labels.ts`            | Translation map (en/es/zh/ar/fr) for step-2 review UI strings. |
 | `lib/supabaseClient.ts`           | Supabase browser client.                                                                                    |
 | `components/pdf-viewer/PdfViewer.tsx` | Canvas PDF viewer (`pdfjs-dist`). Renders at `zoom × dpr`. Transparent text layer enables selection; selecting text shows a floating "Ask about this" button that stores a zoom-normalised highlight rect. Zoom controls auto-fit on load and on panel resize. `direction: ltr` forced on root to prevent RTL inheritance corrupting canvas coordinates. |
@@ -163,8 +161,7 @@ the next message without re-creating the `useChat` hook.
 The chat **chrome** (sidebar headings, subtitle, etc.) is independently
 re-labeled in `app/chat/page.tsx` from a static `uiLabels` map.
 
-Login, sign-up, and step-2 review pages follow the same pattern via
-`lib/auth-labels.ts` and `lib/review-labels.ts`.
+The step-2 review page follows the same pattern via `lib/review-labels.ts`.
 
 Arabic-specific fixes: the chat panel CSS keeps AI bubbles left-aligned and
 user bubbles right-aligned under `dir="rtl"`. The PDF viewer forces
@@ -177,8 +174,8 @@ unaffected by RTL inheritance.
   `form_reference`; `/api/chat` retrieves relevant chunks via `lib/citations.ts`
   and injects them into the system prompt.
 - **Conversation persistence** — refreshing `/chat` resets to the seed thread.
-- **Auth** — **Done.** Supabase Auth for sign-up/login; guest mode available via
-  "Continue as guest" on the login page.
+- **Auth** — **Removed.** There is no sign-in; API routes use the Supabase
+  service-role client and rows are saved with `user_id = null`.
 - **Citations** — **Done.** `form_reference` chunks are retrieved per query and
   rendered as citation chips in `MessageBubble`; each links to `/citations/[id]`.
 
@@ -205,7 +202,8 @@ npm install
 # create your local env file from the template
 cp .env.local.example .env.local
 # then edit .env.local and set:
-#   OPENAI_API_KEY=sk-...
+#   GOOGLE_GENERATIVE_AI_API_KEY=...   (free: https://aistudio.google.com/apikey)
+#   NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY
 ```
 
 > `.env.local` is gitignored. `.env.local.example` is committed.
@@ -249,16 +247,17 @@ The app is a stock Next.js 16 project, so any Next-compatible host works
 
 | Variable | Used by |
 | -------- | ------- |
-| `OPENAI_API_KEY` | `/api/chat` — model inference |
+| `GOOGLE_GENERATIVE_AI_API_KEY` | Gemini (free tier) for `/api/chat` and upload extraction |
+| `OPENAI_API_KEY` | Optional fallback when no Gemini key is set |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase client (browser + server) |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase browser client, scraper fallback |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-side Supabase calls, scraper |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Required.** All API routes (no sign-in), scraper |
 
 ### Troubleshooting
 
 | Symptom                                        | Likely cause / fix                                                                                |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Error chip + Retry on every send               | `OPENAI_API_KEY` missing / invalid in `my-app/.env.local`. Restart `npm run dev` after editing.   |
+| Error chip + Retry on every send               | `GOOGLE_GENERATIVE_AI_API_KEY` missing / invalid in `my-app/.env.local`. Restart `npm run dev` after editing.   |
 | `Module not found: ai` / `@ai-sdk/openai`      | Run `npm install` inside `my-app/` — the lockfile pins AI SDK v6.                                 |
 | TS errors mentioning `Message` / old shape     | A consumer is still on the pre-v6 message shape. Use `UIMessage` from `ai` and read `parts`.      |
 | Reply comes back in the wrong language         | Make sure you sent a new message **after** changing the dropdown — language is per-request.       |

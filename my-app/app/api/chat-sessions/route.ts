@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 
@@ -13,14 +13,7 @@ type ChatSessionListRow = {
 };
 
 export async function GET() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return new Response("Unauthorized", { status: 401 });
-  }
+  const supabase = createAdminClient();
 
   const { data, error } = await supabase
     .from("chat_sessions")
@@ -52,14 +45,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return new Response("Unauthorized", { status: 401 });
-  }
+  const supabase = createAdminClient();
 
   let body: { documentId?: string; language?: string } = {};
   try {
@@ -78,7 +64,7 @@ export async function POST(req: Request) {
     .from("chat_sessions")
     .insert({
       document_id: documentId,
-      user_id: user.id,
+      user_id: null,
       language,
     })
     .select("id, document_id, title, language, created_at, updated_at")

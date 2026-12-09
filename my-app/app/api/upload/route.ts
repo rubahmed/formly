@@ -1,6 +1,5 @@
 import { Buffer } from "node:buffer";
 import { after } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { AiExtractionPayload, ReviewField } from "@/types/review-field";
 import {
@@ -48,18 +47,6 @@ function inferFormMetadata(fileName: string) {
 
 export async function POST(req: Request) {
   try {
-    // Authenticate via the cookie-aware client; subsequent writes use the
-    // service-role client so action_items and the deferred ai_extraction
-    // update (which runs detached from this request in after()) succeed
-    // regardless of RLS.
-    const cookieSupabase = await createClient();
-    const {
-      data: { user },
-    } = await cookieSupabase.auth.getUser();
-    if (!user) {
-      return Response.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const formData = await req.formData();
     const file = formData.get("file");
     const language = (formData.get("language") as LanguageCode | null) ?? "en";
@@ -79,7 +66,7 @@ export async function POST(req: Request) {
     const { data: createdDoc, error: docError } = await supabase
       .from("documents")
       .insert({
-        user_id: user.id,
+        user_id: null,
         file_name: file.name,
         form_type: formType,
         form_description: formDescription,
@@ -94,7 +81,7 @@ export async function POST(req: Request) {
           error: "Failed to save uploaded document metadata",
           details: docError?.message,
           hint:
-            "Run sql/06_chat_history_user_links.sql and sql/08_rls_user_data.sql in Supabase so authenticated users can insert documents.",
+            "Check that SUPABASE_SERVICE_ROLE_KEY is set in .env.local so the server can write past RLS.",
         },
         { status: 500 },
       );
@@ -160,7 +147,7 @@ export async function POST(req: Request) {
               key: "next_step",
               label: "Next step",
               value:
-                "Check that OPENAI_API_KEY is set on the server, then re-upload or refresh the review step.",
+                "Check that GOOGLE_GENERATIVE_AI_API_KEY is set on the server, then re-upload or refresh the review step.",
               icon: "alert",
             },
           ]);

@@ -1,6 +1,6 @@
-import { openai } from "@ai-sdk/openai";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getChatModel } from "@/lib/ai-model";
 import { convertToModelMessages, streamText, type UIMessage } from "ai";
-import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   buildCitationSource,
@@ -420,14 +420,7 @@ async function saveMessage(
 }
 
 export async function POST(req: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return new Response("Unauthorized", { status: 401 });
-  }
+  const supabase = createAdminClient();
 
   const body = (await req.json()) as {
     messages: ChatUIMessage[];
@@ -445,7 +438,7 @@ export async function POST(req: Request) {
     );
   }
 
-  // RLS gates ownership — a session that isn't ours returns null.
+  // No accounts: any session id is readable by the server (service role).
   const { data: session, error: sessionError } = await supabase
     .from("chat_sessions")
     .select("id, document_id, title, language")
@@ -489,7 +482,7 @@ export async function POST(req: Request) {
   }
 
   const result = streamText({
-    model: openai("gpt-4o-mini"),
+    model: getChatModel(),
     system: buildSystemPrompt(lang, documentContext, formContext),
     messages: await convertToModelMessages(messages),
     onFinish: async ({ text }: { text: string }) => {

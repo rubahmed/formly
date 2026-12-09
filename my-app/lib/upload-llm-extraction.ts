@@ -1,11 +1,10 @@
 import { Buffer } from "node:buffer";
 import { generateObject } from "ai";
-import { openai } from "@ai-sdk/openai";
+import { getChatModel } from "@/lib/ai-model";
 import type { ModelMessage } from "ai";
 import { z } from "zod";
 import type { ReviewField, ReviewFieldIcon } from "@/types/review-field";
 
-const EXTRACT_MODEL = "gpt-4o-mini";
 const MAX_STORED_SUMMARY = 120_000;
 const MAX_LLM_FILE_BYTES = 20 * 1024 * 1024;
 
@@ -122,9 +121,11 @@ export async function extractDocumentAndReviewFromUpload(input: {
   formDescription: string;
   heuristicHint: string;
 }): Promise<{ documentSummary: string; fields: ReviewField[]; actionItems: ActionItemInput[] }> {
-  const key = process.env.OPENAI_API_KEY?.trim();
+  const key =
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
+    process.env.OPENAI_API_KEY?.trim();
   if (!key) {
-    throw new Error("Missing OPENAI_API_KEY for document extraction");
+    throw new Error("Missing GOOGLE_GENERATIVE_AI_API_KEY (or OPENAI_API_KEY) for document extraction");
   }
 
   const languageName = LANGUAGE_NAMES[input.language] ?? LANGUAGE_NAMES.en;
@@ -178,7 +179,7 @@ export async function extractDocumentAndReviewFromUpload(input: {
   const messages: ModelMessage[] = [{ role: "user", content: userContent }];
 
   const { object } = await generateObject({
-    model: openai(EXTRACT_MODEL),
+    model: getChatModel(),
     schema: extractionSchema,
     messages,
   });
