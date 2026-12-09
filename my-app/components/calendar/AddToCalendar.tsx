@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { IconCalendarPlus } from "@tabler/icons-react";
 import { googleCalendarUrl } from "@/lib/google-calendar";
+import { track } from "@/lib/analytics";
 import styles from "./add-to-calendar.module.css";
 
 export type AddToCalendarLabels = {
@@ -57,6 +58,7 @@ export default function AddToCalendar({
             href={googleCalendarUrl({ title, details, date })}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={() => track("calendar_added", { date_from_document: !!dueDate })}
           >
             <IconCalendarPlus size={13} aria-hidden />
             {labels.addToCalendar}

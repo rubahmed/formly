@@ -11,6 +11,7 @@ import { UploadCard } from "@/components/step-flow/upload-card/upload-card";
 import { PageSplit } from "@/components/step-flow/page-split/page-split";
 import { resolveLanguageForStep } from "@/lib/language-preference";
 import ProgressBar from "@/components/progress/ProgressBar";
+import { sizeBucket, track } from "@/lib/analytics";
 import styles from "../upload.module.css";
 
 const STEP_1_COPY = {
@@ -264,6 +265,9 @@ function UploadStepInner() {
     setUploadError("");
     setUploadFraction(0);
     setIsUploading(true);
+    const startedAt = performance.now();
+    const fileType = file.type || "unknown";
+    track("upload_started", { file_type: fileType, size: sizeBucket(file.size) });
 
     try {
       const payload = new FormData();
@@ -309,12 +313,20 @@ function UploadStepInner() {
         );
       }
 
+      track("upload_succeeded", {
+        file_type: fileType,
+        ms: Math.round(performance.now() - startedAt),
+      });
       router.push(
         `/step/2?documentId=${encodeURIComponent(
           data.documentId,
         )}&language=${encodeURIComponent(selectedLanguage.code)}`,
       );
     } catch (error) {
+      track("upload_failed", {
+        file_type: fileType,
+        ms: Math.round(performance.now() - startedAt),
+      });
       setUploadError(
         error instanceof Error ? error.message : copy.uploadErrorFallback,
       );

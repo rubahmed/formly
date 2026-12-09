@@ -2,6 +2,7 @@
 
 import ProgressBar from "@/components/progress/ProgressBar";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { track } from "@/lib/analytics";
 import styles from "./PdfViewer.module.css";
 
 type Highlight = {
@@ -375,6 +376,7 @@ export default function PdfViewer({
   }, []);
 
   const handleDownload = useCallback(async () => {
+    track("form_downloaded");
     const a = document.createElement("a");
     let objectUrl: string | null = null;
     try {

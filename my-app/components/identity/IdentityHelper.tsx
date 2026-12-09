@@ -3,6 +3,7 @@
 import ProgressBar from "@/components/progress/ProgressBar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IconCopy, IconUserCheck, IconX } from "@tabler/icons-react";
+import { track } from "@/lib/analytics";
 import { convertDate, type CalendarId, type DateOrder } from "@/lib/date-convert";
 import { IDENTITY_LABELS, type IdentityLabels } from "./identity-labels";
 import styles from "./identity-helper.module.css";
@@ -61,7 +62,10 @@ export default function IdentityHelper({
 
   return (
     <>
-      <button type="button" className={styles.openBtn} onClick={() => setOpen(true)}>
+      <button type="button" className={styles.openBtn} onClick={() => {
+          setOpen(true);
+          track("identity_helper_opened", { language });
+        }}>
         <IconUserCheck size={13} aria-hidden />
         {labels.open}
       </button>
@@ -196,8 +200,15 @@ function NameTab({ labels, language }: { labels: IdentityLabels; language: strin
         body: JSON.stringify({ fullName, tradition, passportSurname, passportGiven, language }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setResult(await res.json());
+      const data = (await res.json()) as NonNullable<typeof result>;
+      setResult(data);
+      track("name_suggested", {
+        tradition,
+        used_passport: !!(passportSurname.trim() || passportGiven.trim()),
+        options: data.options?.length ?? 0,
+      });
     } catch {
+      track("name_suggested", { tradition, failed: true });
       setError(labels.error);
     } finally {
       setLoading(false);
@@ -208,6 +219,7 @@ function NameTab({ labels, language }: { labels: IdentityLabels; language: strin
     const value = { family: o.family, given: o.given, middle: o.middle, savedAt: new Date().toISOString() };
     saveConfirmed(value);
     setConfirmed(value);
+    track("name_confirmed", { basis: o.basis, has_middle: !!o.middle });
   };
 
   return (
@@ -331,6 +343,15 @@ function DateTab({ labels }: { labels: IdentityLabels }) {
         <input
           value={value}
           onChange={(e) => setValue(e.target.value)}
+          // Tracked once when the user leaves the field, not per keystroke.
+          onBlur={() => {
+            if (result)
+              track("date_converted", {
+                calendar,
+                ok: result.ok,
+                error: result.ok ? null : result.error,
+              });
+          }}
           placeholder={labels.datePlaceholder}
           inputMode="numeric"
           autoComplete="off"

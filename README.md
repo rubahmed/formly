@@ -204,6 +204,11 @@ unaffected by RTL inheritance.
     is stored on the server (confirmed spelling stays in localStorage).
   - Dates: `lib/date-convert.ts`, no AI. Converts day-first, Hijri, Persian,
     Ethiopian and Thai Buddhist dates to mm/dd/yyyy and flags ambiguous ones.
+- **Analytics** — PostHog, events only (`instrumentation-client.ts`,
+  `lib/analytics.ts`). No autocapture, session replay or person profiles;
+  URLs are stripped of document/session ids before sending, and event
+  properties are counts, durations and enums — never anything the user typed
+  or uploaded. Off unless `NEXT_PUBLIC_POSTHOG_KEY` is set.
 - **Calendar** — action items with a stated deadline get an "Add to Google
   Calendar" link (`lib/google-calendar.ts`, no sign-in). Needs
   `sql/09_action_item_deadlines.sql`.
@@ -273,16 +278,15 @@ node backend/seed-form-reference.js       # seed from bundled pdfs/ only
 
 ### Deployment
 
-The app is a stock Next.js 16 project, so any Next-compatible host works
-(Vercel is the easiest path). Required env vars:
+Vercel, imported from GitHub (`rubahmed/formly`), **Root Directory: `my-app`**.
+Every push to `main` deploys to production; other branches get preview URLs.
 
-| Variable | Used by |
-| -------- | ------- |
-| `GOOGLE_GENERATIVE_AI_API_KEY` | Gemini (free tier) for `/api/chat` and upload extraction |
-| `OPENAI_API_KEY` | Optional fallback when no Gemini key is set |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase client (browser + server) |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase browser client, scraper fallback |
-| `SUPABASE_SERVICE_ROLE_KEY` | **Required.** All API routes (no sign-in), scraper |
+Environment variables (Project → Settings → Environment Variables):
+`GOOGLE_GENERATIVE_AI_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL`,
+`NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+`NEXT_PUBLIC_POSTHOG_KEY`, and optionally `GEMINI_MODEL` /
+`GEMINI_FAST_MODEL`. `NEXT_PUBLIC_*` values are baked in at build time, so
+redeploy after changing them.
 
 ### Troubleshooting
 

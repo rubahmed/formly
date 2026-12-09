@@ -19,6 +19,7 @@ import {
 } from "@tabler/icons-react";
 import { AppNav } from "@/components/navigation/app-nav";
 import ProgressBar from "@/components/progress/ProgressBar";
+import { track } from "@/lib/analytics";
 import { StepSidebar, type Step } from "@/components/step-flow/step-sidebar/step-sidebar";
 import { PageSplit } from "@/components/step-flow/page-split/page-split";
 import type { LanguageOption } from "@/app/chat/LanguageDropdown";
@@ -177,6 +178,7 @@ export default function ReviewStep() {
     if (reviewFields.length > 0) { setExtracting(false); return; }
     let cancelled = false;
     let attempts = 0;
+    const pollStartedAt = performance.now();
     const maxAttempts = 28;
     const intervalMs = 2500;
 
@@ -208,6 +210,11 @@ export default function ReviewStep() {
           setReviewFields(next);
           setExtracting(false);
           window.clearInterval(id);
+          track("extraction_finished", {
+            ms: Math.round(performance.now() - pollStartedAt),
+            fields: next.length,
+            ok: !next.some((f) => /extraction unavailable/i.test(String(f.value ?? ""))),
+          });
         }
       } catch {
         /* ignore transient errors while waiting for background extraction */
@@ -516,11 +523,15 @@ export default function ReviewStep() {
                 type="button"
                 className={reviewStyles.confirmBtn}
                 disabled={!allRowsConfirmed}
-                onClick={() =>
+                onClick={() => {
+                  track("review_confirmed", {
+                    fields: rowsForUi.length,
+                    flagged: Object.values(flagged).filter(Boolean).length,
+                  });
                   router.push(
                     `/step/3?documentId=${encodeURIComponent(documentId)}&language=${encodeURIComponent(selectedLanguage.code)}`,
-                  )
-                }
+                  );
+                }}
               >
                 {rv.confirm}
               </button>

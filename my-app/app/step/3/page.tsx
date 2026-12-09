@@ -1,6 +1,7 @@
 "use client";
 
 import ProgressBar from "@/components/progress/ProgressBar";
+import { track } from "@/lib/analytics";
 import {
   Suspense,
   useCallback,
@@ -489,10 +490,33 @@ function ChatThread({
     };
   }, [sessionId, labels.loadFailed]);
 
+  const askedAt = useRef<number | null>(null);
+  // useChat may keep its first callbacks, so read the language from a ref.
+  const languageRef = useRef(language);
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
   const { messages, sendMessage, status, error, regenerate, setMessages } =
     useChat<ChatUIMessage>({
       messages: hydrated ?? [],
       transport: new DefaultChatTransport({ api: "/api/chat" }),
+      onFinish: ({ message, isError }) => {
+        const ms = askedAt.current ? Math.round(performance.now() - askedAt.current) : null;
+        askedAt.current = null;
+        if (isError) return;
+        const meta = message.metadata;
+        track("answer_received", {
+          ms,
+          language: languageRef.current,
+          not_sure: !!meta?.escalation,
+          not_sure_reason: meta?.escalation?.reason ?? null,
+          sources: meta?.sources?.length ?? 0,
+        });
+      },
+      onError: () => {
+        askedAt.current = null;
+        track("answer_failed", { language: languageRef.current });
+      },
     });
 
   // useChat only reads `messages` on its first render, before the saved
@@ -528,6 +552,12 @@ function ChatThread({
       const full = selectionChip
         ? `About this section: "${selectionChip}"${raw ? `\n\n${raw}` : ""}`
         : raw;
+      askedAt.current = performance.now();
+      track("question_asked", {
+        language,
+        suggested: text !== undefined,
+        about_selection: !!selectionChip,
+      });
       sendMessage(
         { text: full },
         {
@@ -650,7 +680,11 @@ function ChatThread({
               <button
                 type="button"
                 className={styles.suggestionBtn}
-                onClick={() => regenerate({ body: { sessionId, language } })}
+                onClick={() => {
+                  askedAt.current = performance.now();
+                  track("answer_retried", { language });
+                  void regenerate({ body: { sessionId, language } });
+                }}
               >
                 {labels.retry}
               </button>
