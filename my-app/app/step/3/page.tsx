@@ -675,7 +675,10 @@ function ChatPageContent() {
   const [sidebarError, setSidebarError] = useState("");
   const [sidebarLoading, setSidebarLoading] = useState(false);
   const [sidebarFetchKey, setSidebarFetchKey] = useState(0);
-  const [creatingSession, setCreatingSession] = useState(false);
+  // Which documentId already has a session-create request in flight. A ref
+  // (not state) so setting it doesn't re-run the effect and cancel the request,
+  // and so React Strict Mode's double effect run doesn't create two sessions.
+  const creatingSessionFor = useRef<string | null>(null);
 
   const sidebarResize = useResizeHandle(
     () => sidebarWidth, setSidebarWidth, 180, 480,
@@ -695,9 +698,9 @@ function ChatPageContent() {
   // in the URL. The replace() call rewrites the URL so we land on a stable
   // /step/3?documentId=...&sessionId=... that the user can bookmark or share.
   useEffect(() => {
-    if (!documentId || sessionId || creatingSession) return;
-    let cancelled = false;
-    setCreatingSession(true);
+    if (!documentId || sessionId) return;
+    if (creatingSessionFor.current === documentId) return;
+    creatingSessionFor.current = documentId;
 
     fetch("/api/chat-sessions", {
       method: "POST",
@@ -712,7 +715,6 @@ function ChatPageContent() {
         return res.json() as Promise<{ session: { id: string } }>;
       })
       .then(({ session }) => {
-        if (cancelled) return;
         const params = new URLSearchParams({
           documentId,
           sessionId: session.id,
@@ -720,15 +722,11 @@ function ChatPageContent() {
         });
         router.replace(`/step/3?${params.toString()}`);
       })
-      .catch(() => {
-        if (cancelled) return;
-        setCreatingSession(false);
+      .catch((err) => {
+        console.warn("[step3] could not create chat session:", err);
+        creatingSessionFor.current = null;
       });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [documentId, sessionId, creatingSession, selectedLanguage.code, router]);
+  }, [documentId, sessionId, selectedLanguage.code, router]);
 
   useEffect(() => {
     const loadFailedLabel = uiLabels[selectedLanguage.code].loadFailed;
