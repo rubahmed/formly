@@ -23,7 +23,7 @@ const extractionSchema = z.object({
   documentSummary: z
     .string()
     .describe(
-      "Plain-language summary of what the document is and the main readable content the user should know for follow-up chat. Do not invent PII (names, addresses, SSNs, case numbers). If text is unreadable, say so.",
+      "3 to 5 short, plain sentences on what the document is and what the user should know. Do not invent PII (names, addresses, SSNs, case numbers). If text is unreadable, say so.",
     ),
   fields: z
     .array(
@@ -33,10 +33,10 @@ const extractionSchema = z.object({
           .describe(
             "Unique snake_case id, e.g. document_type, agency, purpose",
           ),
-        label: z.string().describe("Short label for the review row"),
+        label: z.string().describe("Short label for the review row, 1 to 3 plain words"),
         value: z
           .string()
-          .describe("What you understood from the file — one line when possible"),
+          .describe("What you understood from the file, in plain words. At most 12 words."),
         icon: reviewFieldIconSchema.describe(
           "file=form/doc type, user=who it is for, map=jurisdiction/place, calendar=dates, money=fees, alert=deadlines/warnings",
         ),
@@ -47,18 +47,18 @@ const extractionSchema = z.object({
   actionItems: z
     .array(
       z.object({
-        title: z.string().describe("Short imperative action title (3–5 words)"),
+        title: z.string().describe("Short plain action, 2 to 5 words, e.g. 'Pay the fee'"),
         detail: z
           .string()
           .describe(
-            "One to two sentences with explicit, form-specific detail. Name exact documents, exact dollar amounts, exact addresses or portal URLs, exact dates.",
+            "One short sentence, at most 20 words, in everyday words. Include the exact thing that matters (document name, dollar amount, website or date).",
           ),
       }),
     )
     .min(2)
-    .max(5)
+    .max(4)
     .describe(
-      "Concrete next steps for this exact form: required documents (list them by name), fees (exact amounts), where to submit, deadlines. Write title and detail in the same language as the fields.",
+      "The few next steps that matter most for this exact form, in plain words. Write title and detail in the same language as the fields.",
     ),
 });
 
@@ -144,22 +144,22 @@ export async function extractDocumentAndReviewFromUpload(input: {
     `- Suggested description: ${input.formDescription}`,
     `- Starter hint (if file is missing or unreadable): ${input.heuristicHint}`,
     "",
-    "Return 4 to 7 structured fields the user should confirm before chatting.",
-    "Include: document type / program, who it is for (generic wording), jurisdiction or agency if visible, dates or deadlines if visible, fees if visible, and one alert row for risks or \"verify this\" when plausible.",
+    "WRITING STYLE (applies to every field, action item and the summary):",
+    "- Short and plain. Use everyday words a 12-year-old would understand.",
+    "- No legal or government jargon. If a form term is unavoidable (like 'I-94' or 'eligibility category'), add a few plain words saying what it is.",
+    "- No markdown, no asterisks, no filler.",
     "",
-    "documentSummary:",
-    "- Plain language, for chat context.",
-    "- Summarize what the document is and key visible requirements or sections.",
-    "- Never invent real PII; quote only what is clearly visible.",
+    "fields: return 4 to 6 rows the user should check: what the form is, who it is for, which agency, any dates or deadlines, any fee, and one 'check this' warning if useful. Each value is at most 12 words.",
     "",
-    "actionItems: 2 to 5 concrete next steps. Each must be highly specific to this exact form — not generic.",
-    "Rules (content requirements — write the titles and details in the required language):",
-    "- One item must list the EXACT documents required for this specific form (e.g. for I-765: passport-style photos, copy of I-94, copy of current visa stamp, any prior EAD, supporting eligibility docs such as Form I-20 or I-797). Never say 'gather identification' — list the actual items.",
-    "- One item must state the exact filing fee dollar amount if visible or known (e.g. '$520 by check or money order'). If you cannot confirm the fee, say to verify on the official agency website and name the website.",
-    "- One item must give the specific mailing address, portal URL, or office name for submission — not just the agency name.",
-    "- For any deadline mentioned in the document, state it explicitly with the date or timeframe.",
-    "- Include a warning for the single most common mistake applicants make on this specific form.",
-    "NEVER write vague items. Every detail must be stated explicitly.",
+    "documentSummary (shown to the user on the review step, and used as chat background):",
+    "- 3 to 5 short, plain sentences: what the form is for, who fills it out, and its main parts.",
+    "- Never invent real personal details; quote only what is clearly visible.",
+    "",
+    "actionItems: 2 to 4 next steps, specific to this exact form. Each detail is ONE short sentence, at most 20 words.",
+    "- Say exactly what to do, e.g. 'Bring a copy of your I-94 arrival record' — not 'gather identification'.",
+    "- Include the fee amount if known; if not sure, say to check the fee on the agency's website (name it).",
+    "- Say where to send or file it (website or office) when known.",
+    "- Mention a deadline only if there is one.",
     "",
     "If the file was not attached (too large or unsupported type), infer only from the hints and say clearly that the file could not be read.",
   ].join("\n");

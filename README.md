@@ -174,8 +174,16 @@ unaffected by RTL inheritance.
   `form_reference`; `/api/chat` retrieves relevant chunks via `lib/citations.ts`
   and injects them into the system prompt.
 - **Conversation persistence** — refreshing `/chat` resets to the seed thread.
-- **Auth** — **Removed.** There is no sign-in; API routes use the Supabase
-  service-role client and rows are saved with `user_id = null`.
+- **Auth** — **Removed.** There is no sign-in. Each browser gets an anonymous
+  device id in an httpOnly `formly_device` cookie (`lib/device.ts`); documents
+  and chats are saved with `user_id = <device id>` and every API route only
+  returns that device's rows. Deleting a chat also deletes its upload.
+- **Fillable forms** — `components/pdf-viewer/PdfViewer.tsx` draws inputs over
+  the PDF's own form fields; "Download" saves a filled copy (pdf.js
+  `saveDocument`). Nothing typed into the form is sent to the server.
+- **Sources** — answers cite rows in `form_reference`. On a new Supabase
+  project, fill it once with `node backend/seed-form-reference.js` (needs the
+  Supabase env vars).
 - **Citations** — **Done.** `form_reference` chunks are retrieved per query and
   rendered as citation chips in `MessageBubble`; each links to `/citations/[id]`.
 

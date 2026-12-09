@@ -398,11 +398,14 @@ function toUIMessage(row: {
   id: string;
   role: "user" | "assistant";
   content: string;
+  citations?: NonNullable<ChatUIMessage["metadata"]>["sources"];
 }): ChatUIMessage {
   return {
     id: row.id,
     role: row.role,
     parts: [{ type: "text", text: row.content }],
+    // Saved answers keep their sources when the chat is reopened.
+    metadata: row.citations?.length ? { sources: row.citations } : undefined,
   };
 }
 
@@ -439,7 +442,7 @@ function ChatThread({
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<{
-          messages: { id: string; role: "user" | "assistant"; content: string }[];
+          messages: Parameters<typeof toUIMessage>[0][];
         }>;
       })
       .then((data) => {
@@ -456,11 +459,17 @@ function ChatThread({
     };
   }, [sessionId, labels.loadFailed]);
 
-  const { messages, sendMessage, status, error, regenerate } =
+  const { messages, sendMessage, status, error, regenerate, setMessages } =
     useChat<ChatUIMessage>({
       messages: hydrated ?? [],
       transport: new DefaultChatTransport({ api: "/api/chat" }),
     });
+
+  // useChat only reads `messages` on its first render, before the saved
+  // messages have loaded — push them in once they arrive.
+  useEffect(() => {
+    if (hydrated) setMessages(hydrated);
+  }, [hydrated, setMessages]);
 
   const isBusy = status === "submitted" || status === "streaming";
   const showTyping = isBusy;

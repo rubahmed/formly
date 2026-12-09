@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getOrCreateDeviceId } from "@/lib/device";
 import type { AiExtractionPayload, ReviewField } from "@/types/review-field";
 import {
   dedupeFieldKeys,
@@ -47,6 +48,7 @@ function inferFormMetadata(fileName: string) {
 
 export async function POST(req: Request) {
   try {
+    const deviceId = await getOrCreateDeviceId();
     const formData = await req.formData();
     const file = formData.get("file");
     const language = (formData.get("language") as LanguageCode | null) ?? "en";
@@ -66,7 +68,7 @@ export async function POST(req: Request) {
     const { data: createdDoc, error: docError } = await supabase
       .from("documents")
       .insert({
-        user_id: null,
+        user_id: deviceId,
         file_name: file.name,
         form_type: formType,
         form_description: formDescription,

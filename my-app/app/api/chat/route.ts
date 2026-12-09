@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readDeviceId } from "@/lib/device";
 import { getChatModel } from "@/lib/ai-model";
 import { convertToModelMessages, streamText, type UIMessage } from "ai";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -379,12 +380,18 @@ function buildSystemPrompt(
   const languageName = LANGUAGE_NAMES[language] ?? "English";
 
   const base = [
-    "You are formly.ai, a friendly assistant that helps people understand U.S. government forms (immigration, tax, benefits, etc.).",
-    "Explain in plain language. Be concrete: name the part/line/field of the form when you can.",
-    "If you do not know something or the user has not provided enough context, say so honestly and suggest what to check.",
-    "Do not give legal advice or guarantee outcomes; recommend consulting a qualified professional for legal questions.",
-    `Reply in ${languageName}, regardless of the language of the user's question. Keep responses concise (a short paragraph or a brief list).`,
-  ].join(" ");
+    "You are formly.ai. You help people understand U.S. government forms.",
+    "",
+    "HOW TO ANSWER:",
+    "- Be short. Answer in 1 to 3 short sentences. Use a list only for steps or documents, with at most 4 items.",
+    "- Answer the question directly in the first sentence. No intro, no restating the question, no closing offer to help more.",
+    "- Use everyday words a 12-year-old would understand. No legal or government jargon. If you must use a form term (like 'eligibility category' or 'I-94'), explain it in a few plain words the first time.",
+    "- Name the part or question number on the form when it helps (for example: 'Part 2, Question 27').",
+    "- Plain text only. Do not use markdown: no asterisks, no bold, no headings, no links in brackets. For a list, start each line with '- '.",
+    "- If you are not sure, say so in one sentence and say where to check (for example: uscis.gov).",
+    "- Do not give legal advice. Only if the question is about their legal situation, add one short sentence suggesting a lawyer or accredited helper.",
+    `- Reply in ${languageName}, whatever language the question is in.`,
+  ].join("\n");
 
   const docBlock = documentContext
     ? [
@@ -438,11 +445,16 @@ export async function POST(req: Request) {
     );
   }
 
-  // No accounts: any session id is readable by the server (service role).
+  // Only sessions created on this device.
+  const deviceId = await readDeviceId();
+  if (!deviceId) {
+    return new Response("Chat session not found", { status: 404 });
+  }
   const { data: session, error: sessionError } = await supabase
     .from("chat_sessions")
     .select("id, document_id, title, language")
     .eq("id", sessionId)
+    .eq("user_id", deviceId)
     .maybeSingle();
 
   if (sessionError || !session) {

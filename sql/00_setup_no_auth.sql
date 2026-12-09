@@ -8,7 +8,7 @@
 -- 1. documents: one row per uploaded form
 create table if not exists documents (
   id               uuid primary key default gen_random_uuid(),
-  user_id          uuid,          -- always null now (no accounts)
+  user_id          uuid,          -- anonymous device id (formly_device cookie), see lib/device.ts
   file_name        text not null,
   form_type        text,
   form_description text,
@@ -34,7 +34,7 @@ create index if not exists action_items_document_id_idx on action_items (documen
 create table if not exists chat_sessions (
   id          uuid primary key default gen_random_uuid(),
   document_id uuid not null references documents (id) on delete cascade,
-  user_id     uuid,
+  user_id     uuid,                -- anonymous device id, same as documents.user_id
   language    text not null default 'en'
               check (language in ('en', 'es', 'zh', 'ar', 'fr')),
   title       text,
@@ -42,7 +42,7 @@ create table if not exists chat_sessions (
   updated_at  timestamptz not null default now()
 );
 create index if not exists chat_sessions_document_id_idx on chat_sessions (document_id);
-create index if not exists chat_sessions_updated_at_idx on chat_sessions (updated_at desc);
+create index if not exists chat_sessions_user_id_updated_at_idx on chat_sessions (user_id, updated_at desc);
 
 create or replace function chat_sessions_set_updated_at()
 returns trigger language plpgsql as $$
