@@ -1,5 +1,6 @@
 "use client";
 
+import ProgressBar from "@/components/progress/ProgressBar";
 import {
   Suspense,
   useCallback,
@@ -24,8 +25,10 @@ import {
 } from "@tabler/icons-react";
 import { AppNav } from "@/components/navigation/app-nav";
 import PdfViewer from "@/components/pdf-viewer/PdfViewer";
+import AddToCalendar from "@/components/calendar/AddToCalendar";
+import IdentityHelper from "@/components/identity/IdentityHelper";
 import MessageBubble from "@/app/chat/MessageBubble";
-import ChatHistorySidebar from "@/app/chat/ChatHistorySidebar";
+import ChatHistorySidebar, { CHATS_CHANGED_EVENT } from "@/app/chat/ChatHistorySidebar";
 import type { ChatUIMessage } from "@/app/api/chat/route";
 import type { LanguageOption } from "@/app/chat/LanguageDropdown";
 import { resolveLanguageForStep } from "@/lib/language-preference";
@@ -36,6 +39,8 @@ type SidebarActionItem = {
   title: string;
   detail: string | null;
   sortOrder: number;
+  dueDate?: string | null;
+  dueRule?: string | null;
 };
 
 type SidebarDocument = {
@@ -50,6 +55,9 @@ type UiLabels = {
   subtitle: string;
   currentDocument: string;
   actionItems: string;
+  addToCalendar: string;
+  due: string;
+  pickDate: string;
   uploadNewDocument: string;
   understandingTitle: string;
   emptyChatPrompt: string;
@@ -97,6 +105,9 @@ const uiLabels: Record<LanguageOption["code"], UiLabels> = {
     subtitle: "Plain language. Your language. No jargon.",
     currentDocument: "Current document",
     actionItems: "Action items",
+    addToCalendar: "Add to Google Calendar",
+    due: "Due",
+    pickDate: "Pick the date",
     uploadNewDocument: "Upload new document",
     understandingTitle: "Understanding your form",
     emptyChatPrompt:
@@ -146,6 +157,9 @@ const uiLabels: Record<LanguageOption["code"], UiLabels> = {
     subtitle: "Lenguaje claro. Tu idioma. Sin jerga.",
     currentDocument: "Documento actual",
     actionItems: "Tareas",
+    addToCalendar: "Añadir a Google Calendar",
+    due: "Fecha límite",
+    pickDate: "Elija la fecha",
     uploadNewDocument: "Subir nuevo documento",
     understandingTitle: "Entender tu formulario",
     emptyChatPrompt:
@@ -195,6 +209,9 @@ const uiLabels: Record<LanguageOption["code"], UiLabels> = {
     subtitle: "清晰易懂。用你的语言。没有术语障碍。",
     currentDocument: "当前文件",
     actionItems: "待办事项",
+    addToCalendar: "添加到 Google 日历",
+    due: "截止",
+    pickDate: "选择日期",
     uploadNewDocument: "上传新文件",
     understandingTitle: "理解你的表格",
     emptyChatPrompt: "提出第一个问题以开始对话。",
@@ -241,6 +258,9 @@ const uiLabels: Record<LanguageOption["code"], UiLabels> = {
     subtitle: "لغة واضحة. لغتك. بلا مصطلحات معقدة.",
     currentDocument: "المستند الحالي",
     actionItems: "مهام",
+    addToCalendar: "أضف إلى تقويم Google",
+    due: "الموعد النهائي",
+    pickDate: "اختر التاريخ",
     uploadNewDocument: "تحميل مستند جديد",
     understandingTitle: "فهم النموذج",
     emptyChatPrompt: "اطرح أول سؤال حول هذا المستند لبدء المحادثة.",
@@ -288,6 +308,9 @@ const uiLabels: Record<LanguageOption["code"], UiLabels> = {
     subtitle: "Langage simple. Votre langue. Pas de jargon.",
     currentDocument: "Document actuel",
     actionItems: "Actions",
+    addToCalendar: "Ajouter à Google Agenda",
+    due: "Échéance",
+    pickDate: "Choisissez la date",
     uploadNewDocument: "Téléverser un nouveau document",
     understandingTitle: "Comprendre votre formulaire",
     emptyChatPrompt:
@@ -399,13 +422,20 @@ function toUIMessage(row: {
   role: "user" | "assistant";
   content: string;
   citations?: NonNullable<ChatUIMessage["metadata"]>["sources"];
+  escalation?: NonNullable<ChatUIMessage["metadata"]>["escalation"];
 }): ChatUIMessage {
   return {
     id: row.id,
     role: row.role,
     parts: [{ type: "text", text: row.content }],
     // Saved answers keep their sources when the chat is reopened.
-    metadata: row.citations?.length ? { sources: row.citations } : undefined,
+    metadata:
+      row.citations?.length || row.escalation
+        ? {
+            ...(row.citations?.length ? { sources: row.citations } : {}),
+            ...(row.escalation ? { escalation: row.escalation } : {}),
+          }
+        : undefined,
   };
 }
 
@@ -472,6 +502,16 @@ function ChatThread({
   }, [hydrated, setMessages]);
 
   const isBusy = status === "submitted" || status === "streaming";
+
+  // When an answer finishes, let the chat list reload (the first answer
+  // gives the chat its AI-written title).
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (wasBusy.current && !isBusy) {
+      window.dispatchEvent(new Event(CHATS_CHANGED_EVENT));
+    }
+    wasBusy.current = isBusy;
+  }, [isBusy]);
   const showTyping = isBusy;
   const hasConversation = messages.length > 0 || showTyping;
   const isHydrating = hydrated === null;
@@ -524,9 +564,14 @@ function ChatThread({
         aria-live="polite"
       >
         {isHydrating ? (
-          <p className={styles.disclaimer} style={{ padding: "var(--space-4)" }}>
-            {labels.loadingDocument}
-          </p>
+          <div style={{ padding: "var(--space-4)" }}>
+            <ProgressBar
+              label={labels.loadingDocument}
+              estimateKey="chat-load"
+              defaultMs={2000}
+              language={language}
+            />
+          </div>
         ) : !hasConversation ? (
           <div className={styles.emptyState}>
             <div className={styles.emptyIcon}>
@@ -557,6 +602,8 @@ function ChatThread({
                 message={m}
                 onSuggestionClick={(value) => setInputValue(value)}
                 citations={m.metadata?.sources}
+                escalation={m.metadata?.escalation}
+                language={language}
               />
             ))
           : null}
@@ -566,11 +613,22 @@ function ChatThread({
             <div className={styles.bubbleAvatar}>
               <IconSparkles size={11} aria-hidden />
             </div>
-            <div className={styles.typingDots} aria-label={labels.chatWaiting}>
-              <span />
-              <span />
-              <span />
-            </div>
+            {status === "submitted" ? (
+              <ProgressBar
+                label={labels.chatWaiting}
+                estimateKey="chat-answer"
+                defaultMs={6000}
+                language={language}
+                compact
+                className={styles.answerProgress}
+              />
+            ) : (
+              <div className={styles.typingDots} aria-label={labels.chatWaiting}>
+                <span />
+                <span />
+                <span />
+              </div>
+            )}
           </div>
         ) : null}
 
@@ -592,7 +650,7 @@ function ChatThread({
               <button
                 type="button"
                 className={styles.suggestionBtn}
-                onClick={() => regenerate()}
+                onClick={() => regenerate({ body: { sessionId, language } })}
               >
                 {labels.retry}
               </button>
@@ -854,6 +912,7 @@ function ChatPageContent() {
                 {showDocViewer ? labels.hideForm : labels.viewForm}
               </button>
             ) : null}
+            <IdentityHelper language={selectedLanguage.code} dir={isRtl ? "rtl" : "ltr"} />
           </div>
 
           <div className={styles.sidebarSection}>
@@ -875,6 +934,13 @@ function ChatPageContent() {
                       {item.detail ? (
                         <p className={styles.actionValue}>{item.detail}</p>
                       ) : null}
+                      <AddToCalendar
+                        title={item.title}
+                        detail={item.detail}
+                        dueDate={item.dueDate}
+                        dueRule={item.dueRule}
+                        labels={labels}
+                      />
                     </div>
                   </div>
                 ))
@@ -947,6 +1013,8 @@ function ChatPageContent() {
                     url={sidebarDocument.fileUrl}
                     fileName={sidebarDocument.fileName}
                     onSelectText={handleAskAboutSelection}
+                    language={selectedLanguage.code}
+                    loadingLabel={labels.pdfLoading}
                   />
                 ) : (
                   <img
@@ -999,9 +1067,14 @@ function ChatPageContent() {
             </div>
           ) : !sessionId ? (
             <div className={styles.messages}>
-              <p className={styles.disclaimer} style={{ padding: "var(--space-4)" }}>
-                {labels.loadingDocument}
-              </p>
+              <div style={{ padding: "var(--space-4)" }}>
+                <ProgressBar
+                  label={labels.loadingDocument}
+                  estimateKey="session-start"
+                  defaultMs={1500}
+                  language={selectedLanguage.code}
+                />
+              </div>
             </div>
           ) : (
             <ChatThread

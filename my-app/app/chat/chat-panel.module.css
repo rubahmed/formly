@@ -779,3 +779,51 @@
   border-color: var(--color-brand);
   color: var(--color-brand);
 }
+
+/* "Not sure" card under an answer formly could not confirm. */
+.escalationCard {
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
+  background: color-mix(in srgb, var(--color-warning) 8%, var(--color-bg-panel));
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+}
+.escalationTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--color-warning);
+}
+.escalationText {
+  margin-top: 4px;
+}
+.escalationSubhead {
+  margin-top: var(--space-2);
+  font-weight: 600;
+  font-size: var(--text-xs);
+}
+.escalationList {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+  list-style: disc;
+}
+.escalationLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: var(--space-2);
+  font-size: var(--text-xs);
+}
+.escalationLinks a {
+  color: var(--color-brand);
+  text-decoration: underline;
+}
+
+/* Progress bar shown in the assistant bubble while waiting for the first words. */
+.answerProgress {
+  width: min(320px, 100%);
+  min-width: 0;
+}

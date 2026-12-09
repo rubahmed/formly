@@ -8,7 +8,8 @@
     "dev:webpack": "next dev --webpack",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "eval:abstain": "node scripts/eval-abstention.mjs"
   },
   "dependencies": {
     "@ai-sdk/google": "^3.0.153",

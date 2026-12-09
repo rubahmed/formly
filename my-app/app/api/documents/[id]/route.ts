@@ -37,7 +37,7 @@ export async function GET(
           .maybeSingle(),
         supabase
           .from("action_items")
-          .select("id, title, detail, sort_order")
+          .select("*")
           .eq("document_id", id)
           .order("sort_order", { ascending: true }),
       ]);
@@ -100,6 +100,8 @@ export async function GET(
         title: item.title,
         detail: item.detail,
         sortOrder: item.sort_order,
+        dueDate: item.due_date ?? null,
+        dueRule: item.due_rule ?? null,
       })),
     });
   } catch {

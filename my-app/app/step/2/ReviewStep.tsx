@@ -16,9 +16,9 @@ import {
   IconMapPin,
   IconCalendar,
   IconCurrencyDollar,
-  IconLoader2,
 } from "@tabler/icons-react";
 import { AppNav } from "@/components/navigation/app-nav";
+import ProgressBar from "@/components/progress/ProgressBar";
 import { StepSidebar, type Step } from "@/components/step-flow/step-sidebar/step-sidebar";
 import { PageSplit } from "@/components/step-flow/page-split/page-split";
 import type { LanguageOption } from "@/app/chat/LanguageDropdown";
@@ -79,16 +79,6 @@ function FieldValue({ text }: { text: string }) {
     );
   }
   return <p className={reviewStyles.fieldValue}>{text}</p>;
-}
-
-function ExtractionSpinner({ label }: { label: string }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "var(--space-4) 0", color: "var(--color-text-secondary)", fontSize: "var(--text-sm)" }}>
-      <IconLoader2 size={16} style={{ animation: "spin 1s linear infinite" }} aria-hidden />
-      {label}
-      <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
-    </div>
-  );
 }
 
 export default function ReviewStep() {
@@ -302,9 +292,12 @@ export default function ReviewStep() {
           right={
             <div className={reviewStyles.rightInner}>
               <p className={reviewStyles.stepLabel}>{rv.stepLabel}</p>
-              <p style={{ color: "var(--color-text-secondary)", fontSize: "var(--text-sm)" }}>
-                {rv.loadingDocument}
-              </p>
+              <ProgressBar
+                label={rv.loadingDocument}
+                estimateKey="document-load"
+                defaultMs={2000}
+                language={selectedLanguage.code}
+              />
             </div>
           }
         />
@@ -382,7 +375,12 @@ export default function ReviewStep() {
             </div>
 
             {extracting ? (
-              <ExtractionSpinner label={rv.extracting} />
+              <ProgressBar
+                label={rv.extracting}
+                estimateKey="extraction"
+                defaultMs={30000}
+                language={selectedLanguage.code}
+              />
             ) : (
             <>
             {!allRowsConfirmed && rowsForUi.length > 0 && (

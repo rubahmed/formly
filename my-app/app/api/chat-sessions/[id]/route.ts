@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readDeviceId } from "@/lib/device";
 import type { CitationSource } from "@/lib/citations";
+import type { ChatEscalation } from "@/app/api/chat/route";
 
 export const runtime = "nodejs";
 
@@ -21,7 +22,7 @@ type MessageRow = {
   id: string;
   role: "user" | "assistant";
   content: string;
-  message_meta: { citations?: CitationSource[] } | null;
+  message_meta: { citations?: CitationSource[]; escalation?: ChatEscalation } | null;
   created_at: string;
 };
 
@@ -93,6 +94,7 @@ export async function GET(
       role: m.role,
       content: m.content,
       citations: m.message_meta?.citations ?? [],
+      escalation: m.message_meta?.escalation,
       createdAt: m.created_at,
     })),
   });
