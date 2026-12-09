@@ -112,9 +112,13 @@ export function buildCitationSource(row: FormReferenceRow): CitationSource {
   // "Page N" is not meaningful to users — prefer source_title when section_title
   // is just a page number (e.g. rows seeded from PDFs without section headings).
   const isPageNumber = /^page\s*\d+$/i.test((row.section_title || "").trim());
-  const label = (!isPageNumber && row.section_title)
+  const baseLabel = (!isPageNumber && row.section_title)
     ? row.section_title
     : row.source_title || fallbackLabel(source, content);
+  // Several pages of one form would otherwise get identical chips.
+  const label = isPageNumber && row.page_number
+    ? `${baseLabel}, page ${row.page_number}`
+    : baseLabel;
 
   const href = sourceUrl ? appendPdfPage(sourceUrl, row.page_number) : undefined;
 

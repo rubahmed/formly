@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readDeviceId } from "@/lib/device";
 import {
   uniqueCitationSources,
   type CitationSource,
@@ -10,9 +11,21 @@ export async function GET(req: Request) {
   const sessionId = new URL(req.url).searchParams.get("sessionId");
   if (!sessionId) return Response.json({ sources: [] });
 
+  const deviceId = await readDeviceId();
+  if (!deviceId) return Response.json({ sources: [] });
+
   const supabase = createAdminClient();
 
-  // No accounts: fetch the latest assistant message for this session.
+  // Only sessions created on this device.
+  const { data: session } = await supabase
+    .from("chat_sessions")
+    .select("id")
+    .eq("id", sessionId)
+    .eq("user_id", deviceId)
+    .maybeSingle();
+  if (!session) return Response.json({ sources: [] });
+
+  // Latest assistant message for this session.
   const { data, error } = await supabase
     .from("messages")
     .select("id, message_meta")

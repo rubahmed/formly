@@ -361,6 +361,8 @@
   border-radius: var(--radius-lg);
   font-size: var(--text-sm);
   line-height: 1.65;
+  /* Keep the model's line breaks so "- " lists show one item per line. */
+  white-space: pre-line;
 }
 
 .bubbleUser .bubbleText {

@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getOrCreateDeviceId, readDeviceId } from "@/lib/device";
 
 export const runtime = "nodejs";
 
@@ -13,6 +14,10 @@ type ChatSessionListRow = {
 };
 
 export async function GET() {
+  // Only this device's chats. A browser without a device cookie has none.
+  const deviceId = await readDeviceId();
+  if (!deviceId) return Response.json({ sessions: [] });
+
   const supabase = createAdminClient();
 
   const { data, error } = await supabase
@@ -20,6 +25,7 @@ export async function GET() {
     .select(
       "id, document_id, title, language, created_at, updated_at, documents(file_name, form_type)",
     )
+    .eq("user_id", deviceId)
     .order("updated_at", { ascending: false });
 
   if (error) {
@@ -45,6 +51,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const deviceId = await getOrCreateDeviceId();
   const supabase = createAdminClient();
 
   let body: { documentId?: string; language?: string } = {};
@@ -60,11 +67,22 @@ export async function POST(req: Request) {
     return Response.json({ error: "documentId is required" }, { status: 400 });
   }
 
+  // The document must have been uploaded from this device.
+  const { data: doc } = await supabase
+    .from("documents")
+    .select("id")
+    .eq("id", documentId)
+    .eq("user_id", deviceId)
+    .maybeSingle();
+  if (!doc) {
+    return Response.json({ error: "Document not found" }, { status: 404 });
+  }
+
   const { data, error } = await supabase
     .from("chat_sessions")
     .insert({
       document_id: documentId,
-      user_id: null,
+      user_id: deviceId,
       language,
     })
     .select("id, document_id, title, language, created_at, updated_at")
