@@ -13,7 +13,7 @@ import type { LanguageModel } from "ai";
  */
 export function getChatModel(): LanguageModel {
   if (process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()) {
-    return google(process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash");
+    return google(process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite");
   }
   return openai("gpt-4o-mini");
 }

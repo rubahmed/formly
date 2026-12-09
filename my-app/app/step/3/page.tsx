@@ -650,7 +650,7 @@ function ChatThread({
               <button
                 type="button"
                 className={styles.suggestionBtn}
-                onClick={() => regenerate()}
+                onClick={() => regenerate({ body: { sessionId, language } })}
               >
                 {labels.retry}
               </button>

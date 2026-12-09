@@ -245,6 +245,7 @@ export async function POST(req: Request) {
     messages: ChatUIMessage[];
     language?: LanguageCode;
     sessionId?: string;
+    trigger?: string;
   };
 
   const { messages, sessionId } = body;
@@ -332,7 +333,10 @@ export async function POST(req: Request) {
     confidence: decision.confidence,
   });
 
-  if (lastUserMessage) {
+  // On Retry the AI SDK resends the same question (trigger
+  // "regenerate-message"); it was already saved on the first attempt.
+  const isRetry = body.trigger === "regenerate-message";
+  if (lastUserMessage && !isRetry) {
     await saveMessage(supabase, sessionId, "user", lastUserMessage);
     await bumpSession(
       supabase,
