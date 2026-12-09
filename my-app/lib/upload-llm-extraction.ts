@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { generateObject } from "ai";
 import { getChatModel } from "@/lib/ai-model";
+import { flushPostHog } from "@/lib/posthog-server";
 import type { ModelMessage } from "ai";
 import { z } from "zod";
 import type { ReviewField, ReviewFieldIcon } from "@/types/review-field";
@@ -120,6 +121,8 @@ export async function extractDocumentAndReviewFromUpload(input: {
   formType: string;
   formDescription: string;
   heuristicHint: string;
+  /** Groups this extraction in PostHog AI Observability. */
+  documentId?: string;
 }): Promise<{ documentSummary: string; fields: ReviewField[]; actionItems: ActionItemInput[] }> {
   const key =
     process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
@@ -179,10 +182,14 @@ export async function extractDocumentAndReviewFromUpload(input: {
   const messages: ModelMessage[] = [{ role: "user", content: userContent }];
 
   const { object } = await generateObject({
-    model: getChatModel(),
+    model: getChatModel({
+      traceId: crypto.randomUUID(),
+      sessionId: input.documentId ?? crypto.randomUUID(),
+      name: "document_extraction",
+    }),
     schema: extractionSchema,
     messages,
-  });
+  }).finally(flushPostHog);
 
   const fields: ReviewField[] = object.fields.map((f) => ({
     key: f.key.replace(/[^a-z0-9_]/gi, "_").toLowerCase(),

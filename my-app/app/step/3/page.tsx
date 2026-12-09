@@ -10,6 +10,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import posthog from "posthog-js";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import {
@@ -479,6 +480,14 @@ function ChatThread({
       const full = selectionChip
         ? `About this section: "${selectionChip}"${raw ? `\n\n${raw}` : ""}`
         : raw;
+      posthog.capture("chat_message_sent", {
+        session_id: sessionId,
+        document_id: documentId,
+        language,
+        from_suggestion: text !== undefined,
+        has_selection_context: !!selectionChip,
+        message_length: raw.length,
+      });
       sendMessage(
         { text: full },
         {
@@ -491,7 +500,7 @@ function ChatThread({
       setInputValue("");
       setSelectionChip(null);
     },
-    [inputValue, isBusy, language, selectionChip, sendMessage, sessionId],
+    [inputValue, isBusy, language, selectionChip, sendMessage, sessionId, documentId],
   );
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {

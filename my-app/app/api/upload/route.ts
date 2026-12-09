@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { flushPostHogLogs, logToPostHog } from "@/lib/posthog-logger";
 import type { AiExtractionPayload, ReviewField } from "@/types/review-field";
 import {
   dedupeFieldKeys,
@@ -106,6 +107,12 @@ export async function POST(req: Request) {
 
     const documentId = createdDoc.id;
 
+    logToPostHog("info", "Document upload received", {
+      document_id: documentId,
+      form_type: formType,
+      language,
+    });
+
     after(async () => {
       try {
         console.log("[upload] after() block started for", documentId);
@@ -122,13 +129,23 @@ export async function POST(req: Request) {
             formType,
             formDescription,
             heuristicHint,
+            documentId,
           });
           documentSummary = extracted.documentSummary;
           reviewFields = extracted.fields;
           actionItems = extracted.actionItems;
           console.log("[upload] LLM extraction succeeded for", documentId);
+          logToPostHog("info", "Document extraction succeeded", {
+            document_id: documentId,
+            field_count: reviewFields.length,
+            action_item_count: actionItems.length,
+          });
         } catch (e) {
           console.warn("[upload] LLM extraction failed (after), using heuristics only:", e);
+          logToPostHog("warn", "Document extraction failed, using heuristics only", {
+            document_id: documentId,
+            error_type: e instanceof Error ? e.name : "unknown",
+          });
           documentSummary = heuristicHint;
           reviewFields = dedupeFieldKeys([
             {
@@ -188,6 +205,12 @@ export async function POST(req: Request) {
         }
       } catch (e) {
         console.warn("[upload] deferred pipeline failed (after):", e);
+        logToPostHog("error", "Deferred upload pipeline failed", {
+          document_id: documentId,
+          error_type: e instanceof Error ? e.name : "unknown",
+        });
+      } finally {
+        await flushPostHogLogs();
       }
     });
 

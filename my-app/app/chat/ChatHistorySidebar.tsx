@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import posthog from "posthog-js";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import styles from "./chat-history-sidebar.module.css";
 
@@ -108,6 +109,11 @@ export default function ChatHistorySidebar({
       const { session } = (await res.json()) as {
         session: { id: string };
       };
+      posthog.capture("chat_session_created", {
+        session_id: session.id,
+        document_id: currentDocumentId,
+        language: currentLanguage,
+      });
       const params = new URLSearchParams({
         documentId: currentDocumentId,
         sessionId: session.id,
@@ -143,6 +149,11 @@ export default function ChatHistorySidebar({
       if (!res.ok && res.status !== 204) {
         throw new Error(`HTTP ${res.status}`);
       }
+      posthog.capture("chat_session_deleted", {
+        session_id: s.id,
+        document_id: s.documentId,
+        was_active_session: s.id === currentSessionId,
+      });
       // If the user deleted the chat they're viewing, drop them back to /step/3
       // with the same document so the auto-create kicks in.
       if (s.id === currentSessionId) {
