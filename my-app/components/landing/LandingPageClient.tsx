@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import posthog from "posthog-js";
 import { useEffect, useState } from "react";
 import { AppNav } from "@/components/navigation/app-nav";
 import LanguageDropdown, {
@@ -507,6 +508,10 @@ export function LandingPageClient() {
   const handleLanguageChange = (lang: LanguageOption) => {
     setSelectedLanguage(lang);
     setPreferredLanguage(lang.code);
+    posthog.capture("language_changed", {
+      language: lang.code,
+      previous_language: selectedLanguage.code,
+    });
   };
 
   const copy =
@@ -575,6 +580,12 @@ export function LandingPageClient() {
                 <Link
                   href={`/step/1?language=${selectedLanguage.code}`}
                   className={styles.btnHero}
+                  onClick={() =>
+                    posthog.capture("get_started_clicked", {
+                      location: "hero",
+                      language: selectedLanguage.code,
+                    })
+                  }
                 >
                   {copy.getStarted}
                   <IconArrowRight size={14} aria-hidden />
@@ -726,6 +737,12 @@ export function LandingPageClient() {
           <Link
             href={`/step/1?language=${selectedLanguage.code}`}
             className={styles.btnCtaLarge}
+            onClick={() =>
+              posthog.capture("get_started_clicked", {
+                location: "footer_cta",
+                language: selectedLanguage.code,
+              })
+            }
           >
             {copy.uploadForm}
             <IconArrowRight size={16} aria-hidden />

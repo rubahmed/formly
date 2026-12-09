@@ -2,6 +2,7 @@
 
 import { Suspense, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import posthog from "posthog-js";
 import { AppNav } from "@/components/navigation/app-nav";
 import {
   StepSidebar,
@@ -305,12 +306,24 @@ function UploadStepInner() {
         );
       }
 
+      posthog.capture("document_uploaded", {
+        document_id: data.documentId,
+        file_type: file.type,
+        file_size_kb: Math.round(file.size / 1024),
+        language: selectedLanguage.code,
+      });
+
       router.push(
         `/step/2?documentId=${encodeURIComponent(
           data.documentId,
         )}&language=${encodeURIComponent(selectedLanguage.code)}`,
       );
     } catch (error) {
+      posthog.capture("document_upload_failed", {
+        file_type: file.type,
+        file_size_kb: Math.round(file.size / 1024),
+        language: selectedLanguage.code,
+      });
       setUploadError(
         error instanceof Error ? error.message : copy.uploadErrorFallback,
       );

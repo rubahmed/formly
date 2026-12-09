@@ -8,6 +8,7 @@ import {
   type ComponentType,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import posthog from "posthog-js";
 import {
   IconFileText,
   IconCheck,
@@ -248,22 +249,32 @@ export default function ReviewStep() {
       setEditing((prev) => ({ ...prev, [key]: false }));
       setFlagged((prev) => ({ ...prev, [key]: false }));
     } else {
+      posthog.capture("review_field_flagged", {
+        field_key: key,
+        document_id: documentId,
+        language: selectedLanguage.code,
+      });
       setEditing((prev) => ({ ...prev, [key]: true }));
       setEditValues((prev) => ({ ...prev, [key]: currentValue }));
       setFlagged((prev) => ({ ...prev, [key]: true }));
       setConfirmed((prev) => ({ ...prev, [key]: false }));
     }
-  }, [editing]);
+  }, [editing, documentId, selectedLanguage.code]);
 
   const saveEdit = useCallback((key: string) => {
     const newValue = editValues[key] ?? "";
+    posthog.capture("review_field_edited", {
+      field_key: key,
+      document_id: documentId,
+      language: selectedLanguage.code,
+    });
     setReviewFields((prev) =>
       prev.map((row) => (row.key === key ? { ...row, value: newValue } : row)),
     );
     setEditing((prev) => ({ ...prev, [key]: false }));
     setFlagged((prev) => ({ ...prev, [key]: false }));
     setConfirmed((prev) => ({ ...prev, [key]: true }));
-  }, [editValues]);
+  }, [editValues, documentId, selectedLanguage.code]);
 
   const cancelEdit = useCallback((key: string) => {
     setEditing((prev) => ({ ...prev, [key]: false }));
@@ -271,6 +282,11 @@ export default function ReviewStep() {
   }, []);
 
   const confirmAll = useCallback(() => {
+    posthog.capture("review_all_confirmed", {
+      document_id: documentId,
+      field_count: reviewFields.length,
+      language: selectedLanguage.code,
+    });
     const allConfirmed: Record<string, boolean> = {};
     const allUnflagged: Record<string, boolean> = {};
     reviewFields.forEach((row) => {
@@ -279,7 +295,7 @@ export default function ReviewStep() {
     });
     setConfirmed(allConfirmed);
     setFlagged(allUnflagged);
-  }, [reviewFields]);
+  }, [reviewFields, documentId, selectedLanguage.code]);
 
   const rowsForUi = reviewFields;
 
@@ -518,11 +534,16 @@ export default function ReviewStep() {
                 type="button"
                 className={reviewStyles.confirmBtn}
                 disabled={!allRowsConfirmed}
-                onClick={() =>
+                onClick={() => {
+                  posthog.capture("review_completed", {
+                    document_id: documentId,
+                    field_count: rowsForUi.length,
+                    language: selectedLanguage.code,
+                  });
                   router.push(
                     `/step/3?documentId=${encodeURIComponent(documentId)}&language=${encodeURIComponent(selectedLanguage.code)}`,
-                  )
-                }
+                  );
+                }}
               >
                 {rv.confirm}
               </button>

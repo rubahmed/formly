@@ -1,5 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getChatModel } from "@/lib/ai-model";
+import { flushPostHog } from "@/lib/posthog-server";
+import { after } from "next/server";
 import { convertToModelMessages, streamText, type UIMessage } from "ai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -481,8 +483,16 @@ export async function POST(req: Request) {
     );
   }
 
+  // Flush AI Observability events once the streamed response has finished.
+  after(flushPostHog);
+
   const result = streamText({
-    model: getChatModel(),
+    // One session per chat conversation, one trace per turn.
+    model: getChatModel({
+      traceId: crypto.randomUUID(),
+      sessionId,
+      name: "chat_turn",
+    }),
     system: buildSystemPrompt(lang, documentContext, formContext),
     messages: await convertToModelMessages(messages),
     onFinish: async ({ text }: { text: string }) => {
